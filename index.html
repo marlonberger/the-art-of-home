@@ -286,6 +286,15 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .fabric-row h4{font-family:var(--serif);font-weight:500;font-size:19px;margin:0 0 8px}
 .fabric-specs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12.5px}
 .fabric-specs div span{display:block;color:var(--text-3);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:2px}
+.load{margin-bottom:10px}
+.load-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+@media (max-width:600px){.load-head{flex-direction:column;gap:10px}}
+.load-title{font-family:var(--serif);font-weight:500;font-size:22px;margin:0 0 4px;line-height:1.15}
+.load-title em{font-style:italic;font-weight:400;color:var(--text-2)}
+.load .chip{min-height:36px;background:var(--surface-2)}
+.load .chip .i{width:14px;height:14px;color:var(--text-3)}
+.btn.listening{background:var(--sage-soft);color:var(--sage-ink);animation:listen 1.4s ease-in-out infinite}
+@keyframes listen{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--sage) 18%,transparent)}}
 .appliance{padding:22px 0}
 .appliance + .appliance{box-shadow:0 -1px 0 color-mix(in srgb,var(--text) 6%,transparent)}
 .appliance h3{font-family:var(--serif);font-weight:500;font-size:22px;margin:0}
@@ -499,6 +508,7 @@ const ICONS = {
   tool: '<path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5"/><path d="M14.5 6.5 17 4l3 3-2.5 2.5"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/>',
+  mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   send: '<path d="M4.5 12 19.5 5l-4 14.5-3.5-6z"/><path d="m12 13.5 7.5-8.5"/>'
 };
 const I = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -511,16 +521,57 @@ const LEVELS = ['Wohnung', 'Untere Ebene', 'Obere Ebene', 'Keller / Nebenraum', 
 const ORG_ACTIONS = { place: 'Platz finden', donate: 'Spenden', repair: 'Reparieren', replace: 'Ersetzen', discard: 'Entsorgen' };
 const FOOD_PLACES = { fridge: 'Kühlschrank', freezer: 'Gefrierfach', pantry: 'Vorratsschrank' };
 const LAUNDRY_TYPES = {
-  weiss: { label: 'Weißwäsche', temp: 60, dryer: true },
-  bunt: { label: 'Buntwäsche', temp: 40, dryer: true },
-  dunkel: { label: 'Dunkle Wäsche', temp: 30, dryer: true },
-  handtuch: { label: 'Handtücher', temp: 60, dryer: true },
-  bett: { label: 'Bettwäsche', temp: 60, dryer: true },
-  hemd: { label: 'Hemden', temp: 40, dryer: false, iron: true },
-  sport: { label: 'Sportkleidung', temp: 30, dryer: false },
-  fein: { label: 'Feinwäsche / Wolle', temp: 30, dryer: false }
+  weiss: { label: 'Weißwäsche', temp: 60, dryer: true, group: 'koch60' },
+  bunt: { label: 'Buntwäsche', temp: 40, dryer: true, group: 'bunt40' },
+  dunkel: { label: 'Dunkle Wäsche', temp: 30, dryer: true, group: 'dunkel30' },
+  handtuch: { label: 'Handtücher', temp: 60, dryer: true, group: 'koch60' },
+  bett: { label: 'Bettwäsche', temp: 60, dryer: true, group: 'koch60' },
+  hemd: { label: 'Hemden', temp: 40, dryer: false, iron: true, group: 'hemd40' },
+  sport: { label: 'Sportkleidung', temp: 30, dryer: false, group: 'sport30' },
+  fein: { label: 'Feinwäsche / Wolle', temp: 30, dryer: false, group: 'fein' }
 };
-const LAUNDRY_STATUS = { queue: 'Wartet', wash: 'In der Maschine', dry: 'Trocknet', done: 'Fertig' };
+/* Was zusammen in eine Maschine passt */
+const LAUNDRY_GROUPS = {
+  koch60: { label: '60 °C', sub: 'Weißes, Handtücher, Bettwäsche', dryer: true },
+  bunt40: { label: '40 °C', sub: 'Buntes', dryer: true },
+  hemd40: { label: '40 °C', sub: 'Hemden', dryer: false, hint: 'Danach direkt auf Bügel hängen.' },
+  dunkel30: { label: '30 °C', sub: 'Dunkles', dryer: true, hint: 'Auf links waschen.' },
+  sport30: { label: '30 °C', sub: 'Sport', dryer: false, hint: 'Ohne Weichspüler.' },
+  fein: { label: 'Wollprogramm', sub: 'Feines und Wolle', dryer: false, hint: 'Liegend trocknen.' }
+};
+/* Regeln zum Erkennen diktierter Wäsche (Reihenfolge = Vorrang) */
+const LAUNDRY_RULES = [
+  ['bett', ['bettwaesche', 'bettbezug', 'bezug', 'bezuege', 'kissen', 'laken', 'spannbett', 'bettzeug']],
+  ['handtuch', ['handtuch', 'handtuecher', 'badetuch', 'badetuecher', 'duschtuch', 'duschtuecher', 'waschlappen', 'badematte', 'badvorleger', 'geschirrtuch', 'geschirrtuecher', 'kuechentuch', 'kuechentuecher', 'frottee']],
+  ['hemd', ['hemd', 'bluse']],
+  ['sport', ['sport', 'trikot', 'lauf', 'funktions', 'leggings', 'trainings', 'yoga', 'fitness', 'gym', 'radhose', 'fussball']],
+  ['fein', ['wolle', 'woll', 'kaschmir', 'seide', 'feinwaesche', 'spitze', 'dessous', 'strumpfhose']],
+  ['weiss', ['weiss', 'unterwaesche', 'unterhose', 'boxershorts', 'unterhemd']],
+  ['dunkel', ['dunkel', 'dunkle', 'schwarz', 'jeans', 'anthrazit', 'navy', 'dunkelblau']]
+];
+const NUM_WORDS = { ein: 1, eine: 1, einen: 1, einem: 1, zwei: 2, drei: 3, vier: 4, fuenf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwoelf: 12 };
+function parseLaundry(text) {
+  const parts = String(text || '').replace(/[.!?]+(\s|$)/g, ',').split(/\s*(?:,|;|\n|\s+und\s+|\s+sowie\s+|\s+plus\s+|\s+außerdem\s+|\s+ausserdem\s+|\s+dann\s+)\s*/i);
+  const out = [];
+  for (let raw of parts) {
+    let t = raw.trim();
+    for (let g = 0; g < 6; g++) t = t.replace(/^(?:ich\s+muss|muss|noch|auch|bitte|alle|die|der|das|den|dem|meine|meinen|mein|ein\s+paar|paar|mal|außerdem|ausserdem|dann|und|sowie|plus|zuletzt|zum\s+schluss)\s+/i, '');
+    t = t.replace(/\s+(?:waschen|gewaschen|in\s+die\s+(?:wäsche|waesche|maschine))$/i, '').trim();
+    if (!t || /^(?:waschen|wäsche|waesche)$/i.test(t)) continue;
+    let qty = 0;
+    const m = t.match(/^(\d{1,2})\s*(?:x\s*|stück\s+|stueck\s+)?(.+)$/i);
+    if (m) { qty = Number(m[1]); t = m[2]; }
+    else { const w = t.split(/\s+/); const n = NUM_WORDS[norm(w[0])]; if (n && w.length > 1) { qty = n; t = w.slice(1).join(' '); } }
+    t = t.replace(/^(?:die|der|das|den)\s+/i, '');
+    const k = ' ' + norm(t);
+    const hit = LAUNDRY_RULES.find(([, keys]) => keys.some(key => k.includes(key)));
+    const label = (qty > 1 ? qty + ' ' : '') + t.charAt(0).toUpperCase() + t.slice(1);
+    out.push({ label: label.slice(0, 60), type: hit ? hit[0] : 'bunt' });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+const laundryGroup = l => (LAUNDRY_TYPES[l.type] || {}).group || 'bunt40';
 const FABRIC_GUIDE = [
   { name: 'Baumwolle – T-Shirts, Alltag', temp: '40 °C, Weißes bis 60 °C', dry: 'Ja, normal', iron: 'Hohe Stufe mit Dampf', tip: 'Dunkles auf links waschen, dann bleibt die Farbe länger.' },
   { name: 'Hemden', temp: '40 °C', dry: 'Nur kurz, dann auf den Bügel', iron: 'Mittel bis hoch, leicht feucht', tip: 'Direkt nach dem Waschen aufhängen, das spart die Hälfte der Bügelzeit.' },
@@ -1083,31 +1134,41 @@ function viewHousehold(sub) {
 }
 
 function hhLaundry() {
-  const items = state.laundry;
-  const order = { queue: 0, wash: 1, dry: 2, done: 3 };
-  const sorted = items.slice().sort((a, b) => order[a.status] - order[b.status] || a.added - b.added);
-  const nextLabel = l => {
-    if (l.status === 'queue') return 'Waschen starten';
-    if (l.status === 'wash') return l.dryer ? 'In den Trockner' : 'Aufhängen';
-    if (l.status === 'dry') return 'Fertig';
-    if (l.iron && !l.ironed) return 'Gebügelt';
-    return 'Weggeräumt';
-  };
-  const statusLabel = l => l.status === 'dry' ? (l.dryer ? 'Im Trockner' : 'Trocknet an der Luft') : (l.status === 'done' && l.iron && !l.ironed ? 'Fertig, noch bügeln' : LAUNDRY_STATUS[l.status]);
-  const list = sorted.length ? `<ul class="rows">${sorted.map(l => `<li class="row"><div class="row-main"><div class="row-title">${esc(l.label)}</div>
-      <div class="row-meta">${esc(LAUNDRY_TYPES[l.type]?.label || '')} · ${l.temp} °C · ${l.dryer ? 'Trockner' : 'Lufttrocknen'}${l.iron ? ' · Bügeln' : ''}</div>
-      <div style="margin-top:6px"><span class="tag ${l.status === 'done' ? 'tag-sage' : l.status === 'queue' ? '' : 'tag-bronze'}">${statusLabel(l)}</span></div></div>
-      <button class="btn btn-soft btn-sm" data-a="laundryNext" data-id="${l.id}">${nextLabel(l)}</button>
-      <button class="icon-btn" data-a="laundryDelete" data-id="${l.id}" aria-label="${esc(l.label)} entfernen">${I('x', 'i-sm')}</button></li>`).join('')}</ul>`
-    : emptyState('shirt', 'Keine Wäsche in der Warteschlange', 'Trag ein, was gewaschen werden muss. So siehst du am Waschtag sofort, was ansteht.');
-  return `<section class="section"><div class="section-head"><h2 class="h2">Warteschlange</h2><span class="count">${items.filter(l => l.status !== 'done').length} offen</span></div>
-    <form data-f="laundryAdd" class="panel" novalidate style="margin-bottom:18px">
-      <div class="grid-2"><div class="field" style="margin:0"><label for="lw-label">Was?</label><input class="input" id="lw-label" name="label" maxlength="60" placeholder="z. B. Bettwäsche"></div>
-      <div class="field" style="margin:0"><label for="lw-type">Art</label><select class="input" id="lw-type" name="type">${Object.entries(LAUNDRY_TYPES).map(([k, v]) => `<option value="${k}">${v.label} · ${v.temp} °C</option>`).join('')}</select></div></div>
-      <div class="err" data-err="label"></div>
-      <div class="row-actions" style="margin-top:12px"><button class="btn btn-primary btn-sm" type="submit">${I('plus', 'i-sm')}Zur Warteschlange</button></div></form>
-    ${list}
-    ${items.some(l => l.status === 'done' && (!l.iron || l.ironed)) ? '<button class="link-btn" data-a="laundryClear">Fertige Wäsche entfernen</button>' : ''}</section>
+  const draft = ui.laundryDraft || [];
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const quick = `<form class="panel" data-f="laundryParse" novalidate style="margin-bottom:8px">
+      <div class="field" style="margin-bottom:10px"><label for="lw-text">Was muss gewaschen werden?</label>
+      <textarea class="input" id="lw-text" name="text" rows="2" maxlength="600" style="min-height:76px" placeholder="z. B. „Zwei Hemden, Bettwäsche, Handtücher und die schwarzen Jeans“"></textarea>
+      <span class="hint">Tippe auf das Mikrofon deiner Tastatur und sprich einfach drauflos. Komma oder „und“ trennt die Stücke.</span>
+      <div class="err" data-err="laundryParse"></div></div>
+      <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Erkennen</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic">${I('mic', 'i-sm')}Sprechen</button>` : ''}</div></form>`;
+  const draftHtml = draft.length ? `<section class="section" style="margin-top:22px"><div class="section-head"><h2 class="h2">Erkannt</h2><span class="count">${plural(draft.length, 'Stück', 'Stücke')}</span></div>
+      <p class="note" style="margin-top:-4px">Prüf kurz die Art. Danach geht alles in die Warteschlange.</p>
+      <ul class="rows">${draft.map((d, i) => `<li class="row" style="gap:8px"><input class="input" style="flex:1;min-width:0" value="${esc(d.label)}" maxlength="60" aria-label="Bezeichnung" data-in="laundryDraftLabel" data-i="${i}">
+        <select class="input" style="width:auto;max-width:46%" aria-label="Art für ${esc(d.label)}" data-ch="laundryDraftType" data-i="${i}">${Object.entries(LAUNDRY_TYPES).map(([k, v]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+        <button class="icon-btn" data-a="laundryDraftRemove" data-i="${i}" aria-label="${esc(d.label)} entfernen">${I('x', 'i-sm')}</button></li>`).join('')}</ul>
+      <div class="row-actions" style="margin-top:12px"><button class="btn btn-primary" data-a="laundryDraftAdd">${draft.length === 1 ? 'In die Warteschlange' : `Alle ${draft.length} in die Warteschlange`}</button><button class="btn btn-ghost" data-a="laundryDraftClear">Verwerfen</button></div></section>` : '';
+
+  const queued = state.laundry.filter(l => l.status === 'queue');
+  const groups = Object.entries(LAUNDRY_GROUPS).map(([g, def]) => ({ g, def, items: queued.filter(l => laundryGroup(l) === g) })).filter(x => x.items.length);
+  const groupsHtml = groups.length ? groups.map(({ g, def, items }) => `<div class="panel load"><div class="load-head"><div><h3 class="load-title">${def.label} <em>${esc(def.sub)}</em></h3>
+      <div class="row-meta">${def.dryer ? 'Danach in den Trockner' : 'An der Luft trocknen'}${def.hint ? ' · ' + esc(def.hint) : ''}</div></div>
+      <button class="btn btn-primary btn-sm" data-a="laundryStart" data-g="${g}">Maschine starten</button></div>
+      <div class="chips" style="margin-top:12px">${items.map(l => `<button class="chip" data-a="laundryDelete" data-id="${l.id}" aria-label="${esc(l.label)} aus der Warteschlange entfernen">${esc(l.label)} ${I('x', 'i-sm')}</button>`).join('')}</div></div>`).join('')
+    : (draft.length ? '' : emptyState('shirt', 'Nichts zu waschen', 'Sag oder schreib oben einfach, was in die Wäsche muss. Die App sortiert es in passende Maschinenladungen.'));
+
+  const running = {};
+  for (const l of state.laundry.filter(x => x.status !== 'queue')) (running[l.load || l.id] ||= []).push(l);
+  const loadStatus = ls => { const l = ls[0]; if (l.status === 'wash') return 'Wäscht'; if (l.status === 'dry') return l.dryer ? 'Im Trockner' : 'Trocknet an der Luft'; return ls.some(x => x.iron && !x.ironed) ? 'Fertig, noch bügeln' : 'Fertig'; };
+  const loadNext = ls => { const l = ls[0]; if (l.status === 'wash') return l.dryer ? 'In den Trockner' : 'Aufgehängt'; if (l.status === 'dry') return 'Trocken'; return ls.some(x => x.iron && !x.ironed) ? 'Gebügelt' : 'Weggeräumt'; };
+  const runningHtml = Object.entries(running).map(([id, ls]) => { const def = LAUNDRY_GROUPS[laundryGroup(ls[0])] || {}; const st = loadStatus(ls);
+    return `<li class="row"><div class="row-main"><div class="row-title">${esc(def.label || '')} · ${esc(ls.map(l => l.label).join(', '))}</div><div style="margin-top:6px"><span class="tag ${st.startsWith('Fertig') ? 'tag-sage' : 'tag-bronze'}">${st}</span></div></div>
+      <button class="btn btn-soft btn-sm" data-a="laundryLoadNext" data-load="${esc(id)}">${loadNext(ls)}</button>
+      <button class="icon-btn" data-a="laundryLoadDelete" data-load="${esc(id)}" aria-label="Ladung entfernen">${I('x', 'i-sm')}</button></li>`; }).join('');
+
+  return `${quick}${draftHtml}
+    <section class="section"><div class="section-head"><h2 class="h2">Maschinen</h2><span class="count">${groups.length ? plural(groups.length, 'Ladung', 'Ladungen') + ' bereit' : ''}</span></div>${groupsHtml}</section>
+    ${runningHtml ? `<section class="section"><div class="section-head"><h2 class="h2">Läuft gerade</h2></div><ul class="rows">${runningHtml}</ul></section>` : ''}
   <section class="section"><div class="section-head"><h2 class="h2">Pflegeguide</h2><span class="count">Richtwerte</span></div>
     <p class="note">Das Pflegeetikett hat immer Vorrang. Die Angaben sind übliche Richtwerte.</p>
     <div class="fabric">${FABRIC_GUIDE.map(f => `<div class="fabric-row"><h4>${esc(f.name)}</h4><div class="fabric-specs"><div><span>Waschen</span>${esc(f.temp)}</div><div><span>Trockner</span>${esc(f.dry)}</div><div><span>Bügeln</span>${esc(f.iron)}</div></div><p class="note" style="margin:8px 0 0">${esc(f.tip)}</p></div>`).join('')}</div></section>`;
@@ -1411,6 +1472,7 @@ function viewMore() {
 /* =====================================================================
    Sheets, Toast, Bestätigungen
    ===================================================================== */
+let laundryRecog = null;
 let sheetCloseTimer = null, lastFocus = null, pendingConfirm = null, toastTimer = null, toastFn = null;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1699,17 +1761,46 @@ const actions = {
   checkDelete: el => { const r = roomById(el.dataset.room); if (!r) return; r.checklist = r.checklist.filter(c => c.id !== el.dataset.id); save(); render(); },
   checkReset: el => { const r = roomById(el.dataset.room); if (!r) return; r.checklist.forEach(c => c.done = false); save(); render(); },
 
-  laundryNext: el => {
-    const l = state.laundry.find(x => x.id === el.dataset.id); if (!l) return;
-    if (l.status === 'queue') l.status = 'wash';
-    else if (l.status === 'wash') l.status = 'dry';
-    else if (l.status === 'dry') l.status = 'done';
-    else if (l.iron && !l.ironed) l.ironed = true;
-    else { const copy = { ...l }; state.laundry = state.laundry.filter(x => x.id !== l.id); save(); render(); toast(`${l.label} weggeräumt`, { label: 'Rückgängig', fn: () => { state.laundry.push(copy); save(); render(); } }); return; }
+  laundryDelete: el => { const l = state.laundry.find(x => x.id === el.dataset.id); if (!l) return; state.laundry = state.laundry.filter(x => x.id !== l.id); save(); render(); toast(`${l.label} entfernt`, { label: 'Rückgängig', fn: () => { state.laundry.push(l); save(); render(); } }); },
+  laundryStart: el => {
+    const g = el.dataset.g; const load = 'l-' + uid();
+    const items = state.laundry.filter(l => l.status === 'queue' && laundryGroup(l) === g); if (!items.length) return;
+    items.forEach(l => { l.status = 'wash'; l.load = load; });
+    save(); render(); toast(`Maschine läuft: ${(LAUNDRY_GROUPS[g] || {}).label || ''}`, { label: 'Rückgängig', fn: () => { items.forEach(l => { l.status = 'queue'; delete l.load; }); save(); render(); } });
+  },
+  laundryLoadNext: el => {
+    const id = el.dataset.load; const ls = state.laundry.filter(l => (l.load || l.id) === id); if (!ls.length) return;
+    const st = ls[0].status;
+    if (st === 'wash') ls.forEach(l => l.status = 'dry');
+    else if (st === 'dry') ls.forEach(l => l.status = 'done');
+    else if (ls.some(l => l.iron && !l.ironed)) ls.forEach(l => l.ironed = true);
+    else { const copy = ls.map(l => ({ ...l })); state.laundry = state.laundry.filter(l => (l.load || l.id) !== id); save(); render(); toast('Weggeräumt', { label: 'Rückgängig', fn: () => { state.laundry.push(...copy); save(); render(); } }); return; }
     save(); render();
   },
-  laundryDelete: el => { const l = state.laundry.find(x => x.id === el.dataset.id); if (!l) return; state.laundry = state.laundry.filter(x => x.id !== l.id); save(); render(); toast('Entfernt', { label: 'Rückgängig', fn: () => { state.laundry.push(l); save(); render(); } }); },
-  laundryClear: () => { const before = state.laundry; state.laundry = state.laundry.filter(l => !(l.status === 'done' && (!l.iron || l.ironed))); save(); render(); toast('Fertige Wäsche entfernt', { label: 'Rückgängig', fn: () => { state.laundry = before; save(); render(); } }); },
+  laundryLoadDelete: el => { const id = el.dataset.load; const copy = state.laundry.filter(l => (l.load || l.id) === id); state.laundry = state.laundry.filter(l => (l.load || l.id) !== id); save(); render(); toast('Ladung entfernt', { label: 'Rückgängig', fn: () => { state.laundry.push(...copy); save(); render(); } }); },
+  laundryDraftRemove: el => { (ui.laundryDraft || []).splice(Number(el.dataset.i), 1); render(); },
+  laundryDraftClear: () => { ui.laundryDraft = []; render(); },
+  laundryDraftAdd: () => {
+    const d = (ui.laundryDraft || []).filter(x => x.label.trim()); if (!d.length) { ui.laundryDraft = []; render(); return; }
+    const now = Date.now();
+    for (const [i, x] of d.entries()) { const lt = LAUNDRY_TYPES[x.type] || LAUNDRY_TYPES.bunt; state.laundry.push({ id: uid(), label: x.label.trim(), type: x.type, temp: lt.temp, dryer: lt.dryer, iron: !!lt.iron, ironed: false, status: 'queue', added: now + i }); }
+    ui.laundryDraft = []; save(); render(); toast(`${plural(d.length, 'Stück', 'Stücke')} in der Warteschlange`);
+  },
+  laundryMic: el => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Nutze das Mikrofon auf deiner Tastatur.'); const ta = $('#lw-text'); if (ta) ta.focus(); return; }
+    if (laundryRecog) { try { laundryRecog.stop(); } catch (_) { /* egal */ } return; }
+    try {
+      const r = new SR(); laundryRecog = r;
+      r.lang = 'de-DE'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
+      el.classList.add('listening'); el.innerHTML = `${I('mic', 'i-sm')}Hört zu …`;
+      r.onresult = e => { const t = [...e.results].map(x => x[0].transcript).join(' ').trim(); const ta = $('#lw-text'); if (ta && t) ta.value = (ta.value.trim() ? ta.value.trim() + ', ' : '') + t; };
+      r.onerror = e => { toast(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon nicht erlaubt. Das Mikrofon der Tastatur geht trotzdem.' : e.error === 'no-speech' ? 'Nichts gehört. Noch einmal versuchen?' : 'Spracherkennung hat nicht geklappt. Nutze das Mikrofon der Tastatur.'); };
+      r.onend = () => { laundryRecog = null; const b = $('[data-a="laundryMic"]'); if (b) { b.classList.remove('listening'); b.innerHTML = `${I('mic', 'i-sm')}Sprechen`; } const ta = $('#lw-text'); if (ta && ta.value.trim()) forms.laundryParse(ta.form); };
+      r.start();
+    } catch (e) { laundryRecog = null; el.classList.remove('listening'); el.innerHTML = `${I('mic', 'i-sm')}Sprechen`; toast('Spracherkennung ist hier nicht verfügbar. Nutze das Mikrofon der Tastatur.'); }
+  },
+  laundryClear: () => { const before = state.laundry.slice(); state.laundry = state.laundry.filter(l => !(l.status === 'done' && (!l.iron || l.ironed))); save(); render(); toast('Fertige Wäsche entfernt', { label: 'Rückgängig', fn: () => { state.laundry = before; save(); render(); } }); },
 
   editInv: el => { const i = el.dataset.id ? state.inventory.find(x => x.id === el.dataset.id) : null; invSheet(i, el.dataset.focus); },
   invStep: el => {
@@ -1801,6 +1892,7 @@ const changes = {
     f.title.value = tp.title; f.minutes.value = tp.minutes; f.minVersion.value = tp.minVersion || ''; f.roomId.value = tp.roomId || '';
     f.recurType.value = tp.recurType || 'none'; changes.recurType(f.recurType); f.products.value = (tp.products || []).join(', ');
   },
+  laundryDraftType: el => { const d = (ui.laundryDraft || [])[Number(el.dataset.i)]; if (d && LAUNDRY_TYPES[el.value]) d.type = el.value; },
   checkToggle: el => { const r = roomById(el.dataset.room); const c = r?.checklist.find(x => x.id === el.dataset.id); if (!c) return; c.done = el.checked; save(); render(); },
   grocToggle: el => {
     const g = state.groceries.list.find(x => x.id === el.dataset.id); if (!g) return;
@@ -1828,7 +1920,8 @@ const inputs = {
     clearTimeout(roomSaveTimer);
     roomSaveTimer = setTimeout(() => { save(); const h = $('#saved-hint'); if (h) { h.textContent = storageOK ? 'Gespeichert.' : 'Speichern fehlgeschlagen.'; setTimeout(() => { if (h.isConnected) h.textContent = 'Wird automatisch gespeichert.'; }, 1600); } }, 400);
   },
-  taskSearch: el => { ui.taskSearch = el.value; render(); }
+  taskSearch: el => { ui.taskSearch = el.value; render(); },
+  laundryDraftLabel: el => { const d = (ui.laundryDraft || [])[Number(el.dataset.i)]; if (d) d.label = el.value.slice(0, 60); }
 };
 
 /* ---------- Formulare ---------- */
@@ -1886,12 +1979,13 @@ const forms = {
     r.checklist.push({ id: uid(), text, done: false }); save(); render();
     const inp = $('form[data-f="checkAdd"] input'); if (inp) inp.focus();
   },
-  laundryAdd: f => {
-    const type = f.type.value; const lt = LAUNDRY_TYPES[type];
-    if (!lt) return;
-    const label = f.label.value.trim() || lt.label;
-    state.laundry.push({ id: uid(), label, type, temp: lt.temp, dryer: lt.dryer, iron: !!lt.iron, ironed: false, status: 'queue', added: Date.now() });
-    save(); render(); toast(`${label} in der Warteschlange`);
+  laundryParse: f => {
+    const text = f.text.value.trim(); const err = f.querySelector('[data-err="laundryParse"]');
+    if (!text) { err.textContent = 'Sag oder schreib, was gewaschen werden muss.'; f.text.classList.add('invalid'); f.text.focus(); return; }
+    const items = parseLaundry(text);
+    if (!items.length) { err.textContent = 'Ich habe nichts erkannt. Trenne die Stücke mit Komma oder „und“.'; return; }
+    ui.laundryDraft = [...(ui.laundryDraft || []), ...items].slice(0, 40);
+    render();
   },
   grocAdd: f => {
     const name = f.name.value.trim(); const qty = f.qty.value.trim(); const err = $('[data-err="grocName"]');
