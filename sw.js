@@ -1,5 +1,5 @@
 /* The Art of Home – Offline-Unterstützung */
-const CACHE = 'artofhome-v1';
+const CACHE = 'artofhome-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {
@@ -16,10 +16,6 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     e.respondWith(fetch(req).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res; }).catch(() => caches.match(req).then(r => r || caches.match('./index.html'))));
     return;
-  }
-  // Schriften: Cache zuerst
-  if (url.host.includes('fonts.googleapis.com') || url.host.includes('fonts.gstatic.com')) {
-    e.respondWith(caches.match(req).then(r => r || fetch(req).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res; })));
   }
 });
 self.addEventListener('notificationclick', e => {

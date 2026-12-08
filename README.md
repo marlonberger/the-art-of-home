@@ -32,6 +32,6 @@ Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup
 
 ## Hinweise
 
-- Schriften (Cormorant Garamond, Inter) werden von Google Fonts geladen. Ohne Internet greift eine passende Systemschrift.
+- Die Schriften (Cormorant Garamond, Inter, beide unter SIL Open Font License) sind direkt in `index.html` eingebettet. Die App lädt nichts von fremden Servern.
 - Der Assistent ist regelbasiert, keine KI. Er rechnet nur mit den Daten in der App.
 - Browser-Benachrichtigungen kommen nur, solange die App geöffnet ist oder im Hintergrund läuft.
