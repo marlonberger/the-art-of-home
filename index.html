@@ -337,7 +337,8 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 
 /* ---------- Household */
 .subnav{margin:0 0 34px;overflow:visible}
-.subnav a{flex:1 1 0;min-width:0;padding:0 4px;font-size:13px;white-space:nowrap}
+.subnav a,.seg-fit button{flex:1 1 0;min-width:0;padding:0 4px;font-size:13px;white-space:nowrap}
+.seg-fit{overflow:visible}
 .fabric{display:grid;gap:2px}
 .fabric-row{padding:16px 0}
 .fabric-row + .fabric-row{box-shadow:0 -1px 0 color-mix(in srgb,var(--text) 6%,transparent)}
@@ -551,7 +552,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '12'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '13'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -707,6 +708,42 @@ function parseLaundry(text) {
     const hit = LAUNDRY_RULES.find(([, keys]) => keys.some(key => k.includes(key)));
     out.push({ label: ((qty > 1 ? qty + ' ' : '') + t).slice(0, 60), type: hit ? hit[0] : 'bunt' });
     if (out.length >= 30) break;
+  }
+  return out;
+}
+/* ---------- Einkaufsliste per Diktat ---------- */
+const SHOP_STOP = new Set(['ich', 'wir', 'du', 'man', 'brauche', 'brauchen', 'brauch', 'braucht', 'muss', 'muessen', 'musst', 'sollte', 'sollten', 'will', 'moechte', 'wuerde', 'kaufen', 'holen', 'besorgen', 'einkaufen', 'mitbringen', 'mitnehmen',
+  'noch', 'auch', 'bitte', 'mal', 'nochmal', 'wieder', 'unbedingt', 'dringend', 'heute', 'morgen', 'gleich', 'jetzt', 'endlich', 'mehr', 'neue', 'neuen', 'neues', 'neuer', 'frisch', 'etwas', 'bisschen', 'paar',
+  'die', 'der', 'das', 'den', 'dem', 'des', 'von', 'vom', 'fuer', 'zum', 'zur', 'auf', 'liste', 'einkaufsliste', 'setzen', 'schreiben', 'fehlt', 'fehlen', 'haben', 'habe', 'hab', 'hat', 'ist', 'sind', 'gibt', 'es',
+  'kein', 'keine', 'keinen', 'leer', 'alle', 'aus', 'ausgegangen', 'so', 'halt', 'eben', 'also', 'irgendwie', 'und', 'dann', 'danach', 'ausserdem', 'sowie', 'plus', 'mir', 'uns']);
+const SHOP_UNITS = { l: 'Liter', liter: 'Liter', ml: 'ml', kilo: 'kg', kg: 'kg', kilogramm: 'kg', gramm: 'g', g: 'g', pfund: 'Pfund', packung: 'Packung', packungen: 'Packungen', pack: 'Pack', packs: 'Pack', flasche: 'Flasche', flaschen: 'Flaschen',
+  dose: 'Dose', dosen: 'Dosen', glas: 'Glas', glaeser: 'Gläser', becher: 'Becher', stueck: 'Stück', beutel: 'Beutel', tuete: 'Tüte', tueten: 'Tüten', bund: 'Bund', rolle: 'Rolle', rollen: 'Rollen', kasten: 'Kasten', kaesten: 'Kästen',
+  netz: 'Netz', tafel: 'Tafel', tafeln: 'Tafeln', schale: 'Schale', schalen: 'Schalen', karton: 'Karton', kartons: 'Kartons', laib: 'Laib' };
+function parseShopping(text, splitUnd = true) {
+  const sep = splitUnd ? /\s*(?:,|;|\n|\s+und\s+|\s+sowie\s+|\s+plus\s+|\s+außerdem\s+|\s+ausserdem\s+|\s+dann\s+|\s+danach\s+|\s+noch\s+)\s*/i : /\s*(?:,|;|\n)\s*/;
+  // Kommazahlen („1,5 l“) schützen, bevor am Komma getrennt wird
+  const parts = String(text || '').replace(/(\d),(\d)/g, '$1\u00b7$2').replace(/[.!?]+(\s|$)/g, ',').split(sep);
+  const out = [];
+  for (const raw of parts) {
+    let words = raw.trim().replace(/[„“"]+/g, '').replace(/\u00b7/g, ',').split(/\s+/).filter(Boolean);
+    let num = '', unit = '';
+    // Menge vorn: „2“, „zwei“, „ein“, „1,5“ – danach optional eine Einheit
+    const i0 = words.findIndex(w => !SHOP_STOP.has(norm(w)) || NUM_WORDS[norm(w)]);
+    if (i0 > -1) {
+      const w = words[i0]; const nw = norm(w);
+      const m = w.match(/^(\d{1,4}(?:[,.]\d{1,2})?)(x|g|kg|l|ml)?$/i);
+      if (m && words.length > i0 + 1) { num = m[1].replace('.', ','); if (m[2] && m[2].toLowerCase() !== 'x') unit = SHOP_UNITS[m[2].toLowerCase()]; words = words.slice(i0 + 1); }
+      else if (NUM_WORDS[nw] && words.length > i0 + 1) { num = String(NUM_WORDS[nw]); words = words.slice(i0 + 1); }
+      if (num && !unit && words.length > 1 && SHOP_UNITS[norm(words[0])]) { unit = SHOP_UNITS[norm(words[0])]; words = words.slice(1); }
+    }
+    // Füllwörter nur am Rand entfernen („Futter für die Katze“ bleibt ganz)
+    while (words.length && (SHOP_STOP.has(norm(words[0])) || /^(?:ein|eine|einen)$/i.test(words[0]))) words.shift();
+    while (words.length && SHOP_STOP.has(norm(words[words.length - 1]))) words.pop();
+    const name = words.join(' ').replace(/\s+oder\s+/gi, ' / ').trim();
+    if (!name || name.length < 2) continue;
+    const qty = unit ? `${num || 1} ${unit}` : (num && num !== '1' ? num : '');
+    out.push({ name: (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 60), qty: qty.slice(0, 20) });
+    if (out.length >= 40) break;
   }
   return out;
 }
@@ -1597,15 +1634,22 @@ function hhInventory() {
 
 function hhGroceries() {
   const tab = ['list', 'fridge', 'freezer', 'pantry'].includes(ui.groceryTab) ? ui.groceryTab : 'list';
-  const seg = `<div class="seg" style="margin-bottom:22px">${[['list', 'Einkaufsliste'], ['fridge', 'Kühlschrank'], ['freezer', 'Gefrierfach'], ['pantry', 'Vorrat']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-a="grocTab" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg seg-fit" style="margin-bottom:22px">${[['list', 'Liste'], ['fridge', 'Kühlschrank'], ['freezer', 'Gefrierfach'], ['pantry', 'Vorrat']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-a="grocTab" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
   if (tab === 'list') {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const list = state.groceries.list;
     const open = list.filter(g => !g.done), done = list.filter(g => g.done);
     const row = g => `<li class="row ${g.done ? 'is-done' : ''}"><label class="check-line row-main"><input type="checkbox" data-ch="grocToggle" data-id="${g.id}" ${g.done ? 'checked' : ''}><span><span class="row-title" style="${g.done ? 'color:var(--text-3);text-decoration:line-through' : ''}">${esc(g.name)}</span>${g.qty ? `<span class="row-meta" style="display:block">${esc(g.qty)}</span>` : ''}</span></label>
       <button class="icon-btn" data-a="grocDelete" data-id="${g.id}" aria-label="${esc(g.name)} löschen">${I('x', 'i-sm')}</button></li>`;
     return seg + `<form class="inline-form" data-f="grocAdd" novalidate><input class="input" name="name" maxlength="60" placeholder="Was fehlt?" aria-label="Artikel"><input class="input" name="qty" maxlength="20" placeholder="Menge" aria-label="Menge" style="max-width:110px"><button class="btn btn-primary" type="submit" aria-label="Hinzufügen">${I('plus', 'i-sm')}</button></form>
       <div class="err" data-err="grocName"></div>
-      <div class="row-actions" style="margin:12px 0">${lowStock().length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">Fehlende Vorräte übernehmen</button>` : ''}${done.length ? `<button class="btn btn-ghost btn-sm" data-a="grocClear">Erledigte entfernen</button>` : ''}</div>
+      ${ui.grocDictate ? `<form class="panel" data-f="grocParse" novalidate style="margin:14px 0 4px">
+        <div class="field" style="margin-bottom:10px"><label for="gl-text">Was brauchst du?</label>
+        <textarea class="input" id="gl-text" name="text" rows="2" maxlength="800" style="min-height:76px" placeholder="z. B. „Zwei Liter Milch, Brot, sechs Eier und Spülmittel“"></textarea>
+        <span class="hint">Sprich einfach drauflos${SR ? '' : ' über das Mikrofon deiner Tastatur'}. Komma oder „und“ trennt die Artikel, Mengen wie „zwei Liter“ werden erkannt.</span>
+        <div class="err" data-err="grocParse"></div></div>
+        <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Auf die Liste</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic" data-ta="gl-text">${I('mic', 'i-sm')}Sprechen</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-a="grocDictate">Schließen</button></div></form>` : ''}
+      <div class="row-actions" style="margin:12px 0">${ui.grocDictate ? '' : `<button class="btn btn-soft btn-sm" data-a="grocDictate">${I('mic', 'i-sm')}Mehrere einsprechen</button>`}${lowStock().length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">Fehlende Vorräte übernehmen</button>` : ''}${done.length ? `<button class="btn btn-ghost btn-sm" data-a="grocClear">Erledigte entfernen</button>` : ''}</div>
       ${list.length ? `<ul class="rows">${open.map(row).join('')}${done.map(row).join('')}</ul>` : emptyState('basket', 'Die Liste ist leer', 'Für den Wocheneinkauf am Samstag. Fehlende Vorräte kannst du mit einem Klick übernehmen.')}`;
   }
   const items = state.groceries.stock.filter(f => f.place === tab).sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999'));
@@ -2168,6 +2212,15 @@ function addToShopping(name, qty = '', sourceId = null, addQty = 0) {
   state.groceries.list.push({ id: uid(), name, qty, done: false, sourceId, addQty });
   return true;
 }
+function addShoppingItems(items) {
+  const before = state.groceries.list.map(g => g.id);
+  const added = [], dup = [];
+  for (const it of items) (addToShopping(it.name, it.qty) ? added : dup).push(it.name);
+  save(); render();
+  const dupTxt = dup.length === 1 ? `${dup[0]} war schon drauf` : `${dup.length} waren schon drauf`;
+  const msg = added.length ? `${added.length} hinzugefügt${dup.length ? ` · ${dupTxt}` : ''}` : (dup.length === 1 ? `${dup[0]} steht schon drauf` : 'Steht alles schon drauf');
+  toast(msg, added.length ? { label: 'Rückgängig', fn: () => { state.groceries.list = state.groceries.list.filter(g => before.includes(g.id)); save(); render(); toast('Entfernt'); } } : undefined);
+}
 function lowToList() {
   let n = 0;
   for (const i of lowStock()) if (addToShopping(i.name, `${Number(i.min) - Number(i.qty)} ${i.unit || ''}`.trim(), i.id, Number(i.min) - Number(i.qty))) n++;
@@ -2291,15 +2344,16 @@ const actions = {
   },
   laundryMic: el => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { toast('Nutze das Mikrofon auf deiner Tastatur.'); const ta = $('#lw-text'); if (ta) ta.focus(); return; }
+    const taId = el.dataset.ta || 'lw-text'; const micSel = `[data-a="laundryMic"]${el.dataset.ta ? `[data-ta="${taId}"]` : ':not([data-ta])'}`;
+    if (!SR) { toast('Nutze das Mikrofon auf deiner Tastatur.'); const ta = $('#' + taId); if (ta) ta.focus(); return; }
     if (laundryRecog) { try { laundryRecog.stop(); } catch (_) { /* egal */ } return; }
     try {
       const r = new SR(); laundryRecog = r;
       r.lang = 'de-DE'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
       el.classList.add('listening'); el.innerHTML = `${I('mic', 'i-sm')}Hört zu …`;
-      r.onresult = e => { const t = [...e.results].map(x => x[0].transcript).join(' ').trim(); const ta = $('#lw-text'); if (ta && t) ta.value = (ta.value.trim() ? ta.value.trim() + ', ' : '') + t; };
+      r.onresult = e => { const t = [...e.results].map(x => x[0].transcript).join(' ').trim(); const ta = $('#' + taId); if (ta && t) ta.value = (ta.value.trim() ? ta.value.trim() + ', ' : '') + t; };
       r.onerror = e => { toast(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon nicht erlaubt. Das Mikrofon der Tastatur geht trotzdem.' : e.error === 'no-speech' ? 'Nichts gehört. Noch einmal versuchen?' : 'Spracherkennung hat nicht geklappt. Nutze das Mikrofon der Tastatur.'); };
-      r.onend = () => { laundryRecog = null; const b = $('[data-a="laundryMic"]'); if (b) { b.classList.remove('listening'); b.innerHTML = `${I('mic', 'i-sm')}Sprechen`; } const ta = $('#lw-text'); if (ta && ta.value.trim()) forms.laundryParse(ta.form); };
+      r.onend = () => { laundryRecog = null; const b = $(micSel); if (b) { b.classList.remove('listening'); b.innerHTML = `${I('mic', 'i-sm')}Sprechen`; } const ta = $('#' + taId); if (ta && ta.value.trim()) forms[ta.form.dataset.f](ta.form); };
       r.start();
     } catch (e) { laundryRecog = null; el.classList.remove('listening'); el.innerHTML = `${I('mic', 'i-sm')}Sprechen`; toast('Spracherkennung ist hier nicht verfügbar. Nutze das Mikrofon der Tastatur.'); }
   },
@@ -2400,6 +2454,10 @@ const actions = {
   },
   feedback: () => openFeedback(),
   remAll: () => { ui.remAll = !ui.remAll; render(); },
+  grocDictate: el => {
+    ui.grocDictate = !ui.grocDictate; render();
+    if (ui.grocDictate) { const ta = $('#gl-text'); const mic = $('[data-a="laundryMic"][data-ta="gl-text"]'); if (mic) actions.laundryMic(mic); else if (ta) ta.focus(); }
+  },
   seasonAll: () => { ui.seasonAll = !ui.seasonAll; render(); },
   routineDone: el => {
     const id = el.dataset.id; const t = taskById(id); if (!t || !isOpen(t)) return;
@@ -2544,8 +2602,17 @@ const forms = {
   grocAdd: f => {
     const name = f.name.value.trim(); const qty = f.qty.value.trim(); const err = $('[data-err="grocName"]');
     if (!name) { err.textContent = 'Bitte einen Artikel eingeben.'; f.name.classList.add('invalid'); f.name.focus(); return; }
+    // Mehrere mit Komma getrennt? Dann einzeln eintragen
+    if (!qty && /[,;]/.test(name)) { addShoppingItems(parseShopping(name, false)); return; }
     if (!addToShopping(name, qty)) { err.textContent = 'Steht schon auf der Liste.'; f.name.classList.add('invalid'); return; }
     save(); render(); const inp = $('form[data-f="grocAdd"] input[name="name"]'); if (inp) inp.focus();
+  },
+  grocParse: f => {
+    const text = f.text.value.trim(); const err = f.querySelector('[data-err="grocParse"]');
+    if (!text) { err.textContent = 'Sag oder schreib, was du brauchst.'; f.text.classList.add('invalid'); f.text.focus(); return; }
+    const items = parseShopping(text);
+    if (!items.length) { err.textContent = 'Ich habe nichts erkannt. Trenne die Artikel mit Komma oder „und“.'; return; }
+    ui.grocDictate = false; addShoppingItems(items);
   },
   foodAdd: f => {
     const name = f.name.value.trim(); const exp = f.expiry.value; const err = $('[data-err="foodName"]');
