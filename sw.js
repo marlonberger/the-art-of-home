@@ -1,5 +1,5 @@
 /* The Art of Home – Offline-Unterstützung */
-const CACHE = 'artofhome-v2';
+const CACHE = 'artofhome-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {

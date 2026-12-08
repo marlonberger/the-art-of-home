@@ -42,11 +42,12 @@
   color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.55 var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;transition:background .4s var(--ease),color .4s var(--ease);min-height:100vh}
 body.no-scroll{overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0;-webkit-tap-highlight-color:transparent}
+a,button,[role=button],label,input,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--sage);outline-offset:2px;border-radius:var(--r)}
 .i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -57,8 +58,9 @@ a{color:inherit}
 .app{min-height:100vh}
 .sidebar{display:none}
 main{padding:calc(28px + env(safe-area-inset-top)) 22px calc(var(--nav-h) + 56px + env(safe-area-inset-bottom));max-width:820px;margin:0 auto}
-.view{animation:viewIn .5s var(--ease) both}
-@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.view{animation:viewIn .16s ease-out both}
+@keyframes viewIn{from{opacity:.55}to{opacity:1}}
+@keyframes msgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(1.2) blur(18px);-webkit-backdrop-filter:saturate(1.2) blur(18px);box-shadow:0 -1px 0 color-mix(in srgb,var(--text) 5%,transparent)}
 .bottom-nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;min-height:56px;text-decoration:none;color:var(--text-3);font-size:10.5px;letter-spacing:.04em;transition:color .25s var(--ease);position:relative}
@@ -309,7 +311,7 @@ main:focus{outline:none}
 .assist-note{display:flex;gap:12px;align-items:flex-start;font-size:13px;color:var(--text-2);background:var(--surface);padding:14px 16px;border-radius:var(--r);margin-bottom:26px}
 .assist-note .i{color:var(--sage)}
 .chat{display:flex;flex-direction:column;gap:18px;margin:26px 0}
-.msg{max-width:100%;animation:viewIn .4s var(--ease) both}
+.msg{max-width:100%;animation:msgIn .3s var(--ease) both}
 .msg.me{align-self:flex-end;background:var(--text);color:var(--bg);padding:11px 15px;border-radius:var(--r);font-size:14.5px;max-width:80%}
 .msg.bot{background:var(--surface);padding:18px 20px;border-radius:var(--r);font-size:14.5px;line-height:1.6}
 .msg.bot h4{font-family:var(--serif);font-weight:500;font-size:20px;margin:0 0 8px}
@@ -2475,7 +2477,7 @@ function render() {
     const key = 'onb/' + ui.onb.step; const same = key === ui.lastRoute; const y = window.scrollY;
     let html; try { html = viewOnboarding(); } catch (e) { console.error(e); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', esc(e.message))}</div>`; }
     $('#main').innerHTML = html;
-    if (same) { const v = $('#main .view'); if (v) v.style.animation = 'none'; window.scrollTo(0, y); } else window.scrollTo(0, 0);
+    if (same) { const v = $('#main .view'); if (v) v.style.animation = 'none'; window.scrollTo({ top: y, behavior: 'instant' }); } else window.scrollTo({ top: 0, behavior: 'instant' });
     ui.lastRoute = key; document.title = 'Einrichtung · The Art of Home';
     return;
   }
@@ -2490,8 +2492,8 @@ function render() {
   try { html = views[r.page](); }
   catch (e) { console.error(e); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', 'Diese Ansicht konnte nicht geladen werden. Ein Backup findest du in den Einstellungen.')}<p class="note" style="text-align:center">${esc(e.message)}</p></div>`; }
   const main = $('#main'); main.innerHTML = html;
-  if (same) { const v = main.querySelector('.view'); if (v) v.style.animation = 'none'; window.scrollTo(0, y); }
-  else { window.scrollTo(0, 0); if (ui.lastRoute) main.focus({ preventScroll: true }); }
+  if (same) { const v = main.querySelector('.view'); if (v) v.style.animation = 'none'; window.scrollTo({ top: y, behavior: 'instant' }); }
+  else { window.scrollTo({ top: 0, behavior: 'instant' }); if (ui.lastRoute) main.focus({ preventScroll: true }); }
   ui.lastRoute = key;
   if (fsel) { const el = main.querySelector(fsel); if (el) { el.focus(); try { if (s0 !== null) el.setSelectionRange(s0, s1); } catch (_) { /* egal */ } } }
   const nav = NAV.find(n => n.id === r.page);
@@ -2567,6 +2569,13 @@ document.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); render(); });
+/* Navigation reagiert schon beim Antippen, nicht erst beim Loslassen */
+document.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const a = e.target.closest('.bottom-nav a, .side-link'); if (!a) return;
+  const h = a.getAttribute('href');
+  if (h && h !== location.hash) { $$('.bottom-nav a, .side-link').forEach(x => x.classList.toggle('active', x === a)); location.hash = h; }
+});
 window.addEventListener('storage', e => { if (e.key === STORE_KEY && e.newValue) { try { state = normalize(JSON.parse(e.newValue)); applyTheme(); if (!sheetOpen()) render(); } catch (_) { /* egal */ } } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!state || state.settings.theme === 'auto') applyTheme(); }); } catch (_) { /* ältere Browser */ }
