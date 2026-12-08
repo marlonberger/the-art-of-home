@@ -177,7 +177,9 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .r-check svg{position:relative;width:13px;height:13px;fill:none;stroke:var(--bg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .3s var(--ease) .05s}
 .r-item.ticking .r-check::before,.r-item.is-done .r-check::before{background:var(--sage);box-shadow:inset 0 0 0 1.3px var(--sage)}
 .r-item.ticking .r-check svg,.r-item.is-done .r-check svg{stroke-dashoffset:0}
-.r-title{flex:1;min-width:0;font-size:14.5px;line-height:1.35;padding:10px 4px;cursor:pointer}
+.r-title{flex:1;min-width:0;font-size:14.5px;line-height:1.35;padding:8px 4px;cursor:pointer}
+.r-room{display:block;font-size:12px;color:var(--text-2);margin-top:1px}
+.r-item.is-done .r-room{text-decoration:none;color:var(--text-3)}
 .r-item.is-done .r-title,.r-item.ticking .r-title{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--stone);cursor:default}
 .r-min{font-size:12px;color:var(--text-3);white-space:nowrap}
 .room-chip{text-decoration:none;color:var(--text)}
@@ -533,7 +535,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '9'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '10'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1242,6 +1244,12 @@ function emptyState(icon, title, text) {
   return `<div class="empty">${I(icon)}<div class="serif">${esc(title)}</div><p>${text}</p></div>`;
 }
 
+/* Wo gilt eine Routine? Raum, bei Roboter-Aufgaben die Räume des Roboters */
+function routinePlace(t) {
+  const m = /^robot:([^:]+):(prep|start)$/.exec(t.gen || '');
+  if (m) { const a = state.appliances.find(x => x.id === m[1]); const ar = a && isRobot(a) ? robotArea(a, state.rooms) : ''; if (ar) return ar; }
+  return roomName(t.roomId);
+}
 const doneOtherCount = (p, isDaily) => p.doneToday.filter(l => { const t = taskById(l.taskId); return !t || !isDaily(t); }).length;
 function taskRow(t, opt = {}) {
   const { min = false, od = 0, suggested = false, showDue = false, quiet = false } = opt;
@@ -1296,7 +1304,7 @@ function viewToday() {
   const rDone = p.doneToday.filter(l => { const t = taskById(l.taskId); return t && isDaily(t); });
   const rMin = rOpen.reduce((a, x) => a + effMinutes(x.t, x.min), 0) + rDone.reduce((a, l) => a + l.minutes, 0);
   const routine = (rOpen.length || rDone.length) ? `<section class="section routine-sec"><div class="section-head"><h2 class="h2">Tägliche Routine</h2><span class="count">${rDone.length} von ${rOpen.length + rDone.length} · ${fmtMin(rMin)}</span></div>
-    <ul class="routine card" id="routineList">${rOpen.map(x => `<li class="r-item" data-id="${x.t.id}"><button class="r-check" data-a="routineDone" data-id="${x.t.id}" data-mode="${x.min ? 'min' : 'full'}" aria-label="${esc(x.t.title)} erledigen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title" data-a="taskMenu" data-id="${x.t.id}" role="button" tabindex="0">${esc(x.t.title)}</span><span class="r-min">${fmtMin(effMinutes(x.t, x.min))}</span></li>`).join('')}${rDone.map(l => `<li class="r-item is-done"><button class="r-check" data-a="undoLog" data-id="${l.id}" aria-label="${esc(l.title)}: rückgängig machen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title">${esc(l.title)}</span><span class="r-min">${fmtMin(l.minutes)}</span></li>`).join('')}</ul></section>` : '';
+    <ul class="routine card" id="routineList">${rOpen.map(x => `<li class="r-item" data-id="${x.t.id}"><button class="r-check" data-a="routineDone" data-id="${x.t.id}" data-mode="${x.min ? 'min' : 'full'}" aria-label="${esc(x.t.title)} erledigen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title" data-a="taskMenu" data-id="${x.t.id}" role="button" tabindex="0">${esc(x.t.title)}<span class="r-room">${esc(routinePlace(x.t))}</span></span><span class="r-min">${fmtMin(effMinutes(x.t, x.min))}</span></li>`).join('')}${rDone.map(l => `<li class="r-item is-done"><button class="r-check" data-a="undoLog" data-id="${l.id}" aria-label="${esc(l.title)}: rückgängig machen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title">${esc(l.title)}<span class="r-room">${esc(routinePlace(taskById(l.taskId) || { roomId: l.roomId }))}</span></span><span class="r-min">${fmtMin(l.minutes)}</span></li>`).join('')}</ul></section>` : '';
   const focusItems = p.focus.filter(x => !isDaily(x.t));
   const focusList = focusItems.length
     ? `<ul class="tasks card" id="focusList">${focusItems.map(x => taskRow(x.t, x)).join('')}</ul>`
