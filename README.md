@@ -13,11 +13,12 @@ Beim ersten Öffnen führt eine Einrichtung in zehn kurzen Schritten durch die w
 
 ## Auf dem Handy
 
-1. Den Ordner auf einen kostenlosen statischen Hoster legen (z. B. GitHub Pages, Netlify oder Cloudflare Pages). Wichtig ist **https**.
-2. Die Adresse auf dem Handy öffnen.
+Die App ist online unter **https://marlonberger.github.io/the-art-of-home/** (GitHub Pages, aktualisiert sich bei jedem Push auf `main`).
+
+1. Die Adresse auf dem Handy öffnen.
    - iPhone (Safari): Teilen → „Zum Home-Bildschirm“.
    - Android (Chrome): Menü → „App installieren“.
-3. Die App startet dann im Vollbild wie eine eigene App und funktioniert auch offline.
+2. Die App startet dann im Vollbild wie eine eigene App und funktioniert auch offline.
 
 Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup kopieren und auf dem anderen Gerät einfügen.
 
