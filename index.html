@@ -2696,7 +2696,21 @@ if (state) { rollDaily(); save(); }
 render();
 setInterval(tick, 30000);
 setTimeout(checkReminder, 1500);
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { /* offline-Modus optional */ });
+/* Offline-Unterstützung und Updates */
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    // Beim Zurückkehren in die App nach Updates schauen (iOS beendet installierte Apps selten wirklich)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => { /* offline-Modus optional */ });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.value;
+    if (!sheetOpen() && !typing) { reloading = true; location.reload(); }
+    else toast('Neue Version verfügbar', { label: 'Aktualisieren', fn: () => { reloading = true; location.reload(); } });
+  });
+}
 </script>
 </body>
 </html>
