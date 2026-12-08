@@ -295,6 +295,22 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .cal-day.sel{background:var(--text);color:var(--bg)}
 .cal-day.sel .dots i{background:var(--bg)}
 .cal-day .n{line-height:1}
+.cal-day .load{width:62%;height:3px;border-radius:2px;background:color-mix(in srgb,var(--text) 7%,transparent);overflow:hidden;display:block}
+.cal-day .load span{display:block;height:100%;background:var(--taupe);border-radius:2px}
+.cal-day .load.over span{background:var(--bronze)}
+.cal-day .load.past span{background:var(--sage)}
+.cal-day i.big,.legend i.big{width:6px;height:6px;background:var(--text-2);transform:rotate(45deg);border-radius:1px;display:block}
+.cal-day i.big{position:absolute;top:7px;right:7px}
+.cal-day i.big.none{visibility:hidden}
+.cal-day.sel .load{background:color-mix(in srgb,var(--bg) 25%,transparent)}
+.cal-day.sel .load span{background:var(--bg)}
+.cal-day.sel i.big{background:var(--bg)}
+.legend i.lg-bar{width:14px;height:3px;border-radius:2px;background:var(--taupe)}
+.legend i.lg-bar.over{background:var(--bronze)} .legend i.lg-bar.past{background:var(--sage)}
+.big-inline{display:inline-block;width:6px;height:6px;background:var(--text-2);transform:rotate(45deg);border-radius:1px;margin-left:6px;vertical-align:2px}
+.up-day + .up-day{margin-top:14px}
+.up-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2);padding:10px 0 2px}
+.up-head .tag{text-transform:none;letter-spacing:0}
 .dots{display:flex;gap:3px;height:5px}
 .dots i{width:5px;height:5px;border-radius:50%;background:var(--taupe)}
 .dots i.o{background:var(--bronze)}
@@ -535,7 +551,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '10'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '11'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1377,6 +1393,8 @@ function viewToday() {
 }
 
 /* ---------- Kalender ---------- */
+/* Spürbar zu voll: mehr als ein Viertel (und mindestens 5 Min.) über dem Rahmen */
+const tooFull = (min, budget) => min > budget * 1.25 + 5;
 function viewCalendar() {
   const T = today();
   if (!ui.calDay) ui.calDay = T;
@@ -1385,24 +1403,42 @@ function viewCalendar() {
   const first = toStr(new Date(y, m - 1, 1));
   const gs = startOfWeek(first); const ge = addDays(gs, 41);
   const load = projectedLoad(gs, ge);
-  const doneBy = {};
-  for (const l of state.log) if ((l.type === 'done' || l.type === 'min') && l.date >= gs && l.date <= ge) doneBy[l.date] = (doneBy[l.date] || 0) + 1;
+  // Auslastung statt Punkte: Balken = geplante Minuten im Verhältnis zum Rahmen, Raute = größere Aufgabe
+  const isRare = t => ['monthly', 'quarterly', 'halfyear', 'yearly'].includes(t.recur.type);
+  const pToday = planDay(T);
+  const todayMin = pToday.usedMin + pToday.focusMin + pToday.extra.reduce((a, x) => a + x.t.minutes, 0);
+  const doneMinBy = {};
+  for (const l of state.log) if ((l.type === 'done' || l.type === 'min') && l.date >= gs && l.date <= ge) doneMinBy[l.date] = (doneMinBy[l.date] || 0) + (l.minutes || 0);
   let cells = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<div class="cal-wd">${w}</div>`).join('');
   for (let i = 0; i < 42; i++) {
-    const d = addDays(gs, i); const inMonth = parse(d).getMonth() === m - 1;
+    const d = addDays(gs, i); const inMonth = parse(d).getMonth() === m - 1; const past = d < T;
     const tasks = load[d]?.tasks || [];
-    const dots = [];
-    const overdueCount = tasks.filter(t => t.due === d && d < T).length;
-    for (let k = 0; k < Math.min(overdueCount, 3); k++) dots.push('<i class="o"></i>');
-    for (let k = 0; k < Math.min(tasks.length - overdueCount, 3 - dots.length); k++) dots.push('<i></i>');
-    if (doneBy[d] && dots.length < 3) dots.push('<i class="d"></i>');
-    cells += `<button class="cal-day ${inMonth ? '' : 'out'} ${d === T ? 'today' : ''} ${d === ui.calDay ? 'sel' : ''}" data-a="calSelect" data-date="${d}" aria-label="${fmtLong(d)}, ${plural(tasks.length, 'Aufgabe', 'Aufgaben')}" aria-pressed="${d === ui.calDay}"><span class="n">${parse(d).getDate()}</span><span class="dots">${dots.join('')}</span></button>`;
+    const min = past ? (doneMinBy[d] || 0) : d === T ? todayMin : (load[d]?.min || 0);
+    const b = budgetFor(d);
+    const over = !past && tooFull(min, b);
+    const pct = b ? Math.min(100, Math.round(min / b * 100)) : (min ? 100 : 0);
+    const big = !past && tasks.some(isRare);
+    const label = `${fmtLong(d)}: ${past ? (min ? fmtMin(min) + ' erledigt' : 'nichts erfasst') : `${fmtMin(Math.round(min))} von ${fmtMin(b)} geplant${over ? ', überbucht' : ''}`}${big ? ', größere Aufgabe' : ''}`;
+    cells += `<button class="cal-day ${inMonth ? '' : 'out'} ${d === T ? 'today' : ''} ${d === ui.calDay ? 'sel' : ''}" data-a="calSelect" data-date="${d}" aria-label="${label}" aria-pressed="${d === ui.calDay}">
+      <span class="n">${parse(d).getDate()}</span><span class="load ${past ? 'past' : ''} ${over ? 'over' : ''}"><span style="width:${min ? Math.max(pct, 12) : 0}%"></span></span>${big ? '<i class="big" aria-hidden="true"></i>' : '<i class="big none" aria-hidden="true"></i>'}</button>`;
   }
 
   const S = ui.calDay;
-  const dayTasks = (projectedLoad(S, S)[S]?.tasks || []).slice().sort((a, b) => b.priority - a.priority);
+  const dayAll = projectedLoad(S, S)[S]?.tasks || [];
+  const dayDaily = dayAll.filter(t => t.recur.type === 'daily');
+  const dayTasks = dayAll.filter(t => t.recur.type !== 'daily').sort((a, b) => b.priority - a.priority);
   const dayLog = state.log.filter(l => l.date === S && (l.type === 'done' || l.type === 'min'));
-  const dayMin = dayTasks.reduce((a, t) => a + t.minutes, 0);
+  const dayMin = dayAll.reduce((a, t) => a + t.minutes, 0);
+  const routineRow = dayDaily.length ? `<li class="row day-row"><div class="row-main" ${S === T ? 'data-a="goToday" role="button" tabindex="0"' : ''}><div class="row-title">Tägliche Routine</div><div class="row-meta">${plural(dayDaily.length, 'Handgriff', 'Handgriffe')} · ${fmtMin(dayDaily.reduce((a, t) => a + t.minutes, 0))}${S === T ? ' · abhaken unter Heute' : ''}</div></div></li>` : '';
+  // Demnächst: nur Nennenswertes der nächsten 14 Tage
+  const upFrom = addDays(T, 1), upTo = addDays(T, 14);
+  const upLoad = projectedLoad(upFrom, upTo);
+  const notable = t => t.recur.type !== 'daily' && (isRare(t) || t.minutes >= 20);
+  const upDays = Array.from({ length: 14 }, (_, i) => addDays(upFrom, i)).map(d => ({ d, all: upLoad[d] || { min: 0, tasks: [] } })).map(x => ({ ...x, items: x.all.tasks.filter(notable) })).filter(x => x.items.length || tooFull(x.all.min, budgetFor(x.d)));
+  const upHtml = upDays.length ? upDays.map(x => { const b = budgetFor(x.d); const over = tooFull(x.all.min, b);
+    return `<div class="up-day"><div class="up-head"><span>${x.d === upFrom ? 'Morgen' : WD[dow(x.d)]}, ${fmtDate(x.d)}</span>${over ? `<span class="tag tag-bronze">voll · ${Math.round(x.all.min)} von ${b} Min.</span>` : ''}</div>
+      ${x.items.length ? `<ul class="rows">${x.items.map(t => `<li class="row"><div class="row-main" data-a="${t.due === x.d ? 'taskMenu' : 'editTask'}" data-id="${t.id}" role="button" tabindex="0"><div class="row-title">${esc(t.title)}${isRare(t) ? ' <i class="big-inline" aria-label="größere Aufgabe"></i>' : ''}</div><div class="row-meta">${esc(roomName(t.roomId))} · ${fmtMin(t.minutes)} · ${recurLabel(t)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul>` : `<p class="note" style="margin:4px 0 0">Viele kleine Aufgaben, nichts Großes.</p>`}</div>`; }).join('')
+    : `<p class="note">In den nächsten zwei Wochen steht nichts Größeres an.</p>`;
   const isSun = dow(S) === 0 && state.settings.sundayFree;
   const dayRows = dayTasks.map(t => {
     const actual = t.due === S;
@@ -1423,13 +1459,15 @@ function viewCalendar() {
     <div class="cal-head"><h1 class="display">${MONTHS[m - 1]} <em>${y}</em></h1>
       <div class="row-actions" style="gap:2px"><button class="icon-btn" data-a="calPrev" aria-label="Vorheriger Monat">${I('left')}</button><button class="btn btn-ghost btn-sm" data-a="calToday">Heute</button><button class="icon-btn" data-a="calNext" aria-label="Nächster Monat">${I('right')}</button></div></div>
     <div class="cal-grid">${cells}</div>
-    <div class="legend"><span><i style="background:var(--taupe)"></i>Geplant</span><span><i style="background:var(--bronze)"></i>Überfällig</span><span><i style="background:var(--sage)"></i>Erledigt</span></div>
+    <div class="legend"><span><i class="lg-bar"></i>Geplant im Verhältnis zu deiner Zeit</span><span><i class="lg-bar over"></i>Überbucht</span><span><i class="lg-bar past"></i>Erledigt</span><span><i class="big"></i>Größere Aufgabe</span></div>
   </header>
   <section class="section"><div class="section-head"><h2 class="h2">${fmtLong(S)}</h2><span class="count">${dayTasks.length ? fmtMin(dayMin) + ' / ' + fmtMin(budgetFor(S)) : ''}</span></div>
     ${robotTodayLine(S)}${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
-    ${dayRows || logRows ? `<ul class="rows">${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
+    ${dayRows || logRows || routineRow ? `<ul class="rows">${routineRow}${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
     <div class="row-actions" style="margin-top:14px"><button class="btn btn-soft btn-sm" data-a="newTask" data-date="${S}">${I('plus', 'i-sm')}Aufgabe an diesem Tag</button></div>
   </section>
+  <section class="section"><div class="section-head"><h2 class="h2">Demnächst</h2><span class="count">nächste 14 Tage</span></div>
+    <p class="note" style="margin:-6px 0 8px">Größere Aufgaben ab 20 Minuten und alles, was seltener als wöchentlich ansteht. Spürbar zu volle Tage sind markiert.</p>${upHtml}</section>
   <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">nächste ${ui.seasonAll ? 12 : 3} Monate</span></div>${seasonHtml}
     ${seasonCount(seasonsAll) > seasonCount(seasons) || ui.seasonAll ? `<button class="link-btn" data-a="seasonAll">${ui.seasonAll ? 'Nur die nächsten 3 Monate' : `Alle 12 Monate zeigen (${seasonCount(seasonsAll)})`}</button>` : ''}</section>
   </div>`;
@@ -2208,6 +2246,7 @@ const actions = {
   calSelect: el => { ui.calDay = el.dataset.date; ui.calMonth = el.dataset.date.slice(0, 7); render(); },
   calPrev: () => { const [y, m] = ui.calMonth.split('-').map(Number); ui.calMonth = toStr(new Date(y, m - 2, 1)).slice(0, 7); render(); },
   calNext: () => { const [y, m] = ui.calMonth.split('-').map(Number); ui.calMonth = toStr(new Date(y, m, 1)).slice(0, 7); render(); },
+  goToday: () => { location.hash = '#/heute'; },
   calToday: () => { ui.calDay = today(); ui.calMonth = ui.calDay.slice(0, 7); render(); },
 
   addRoom: () => roomSheet(null),
