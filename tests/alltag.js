@@ -90,6 +90,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.touchscreen.touchStart(box.x + 40, box.y + 10); for (let i = 1; i <= 6; i++) await p.touchscreen.touchMove(box.x + 45, box.y + 10 + i * 25); await p.touchscreen.touchEnd(); await sleep(300);
   st = await S();
   ok('Senkrechtes Wischen (Scrollen) löst nichts aus', !st.log.some(l => l.taskId === ids3[0]));
+  // Routine wischen
+  const rswipe = async (id, dx) => {
+    await p.$eval(`#routineList .r-item[data-id="${id}"]`, e => e.scrollIntoView({ block: 'center' })); await sleep(150);
+    const bx = await (await p.$(`#routineList .r-item[data-id="${id}"] .r-title`)).boundingBox();
+    const x = bx.x + bx.width / 2 - (dx > 0 ? 60 : -60), y = bx.y + bx.height / 2;
+    await p.touchscreen.touchStart(x, y); for (let i = 1; i <= 8; i++) await p.touchscreen.touchMove(x + dx * i / 8, y + i); await p.touchscreen.touchEnd();
+  };
+  const rids = await p.$$eval('#routineList .r-item[data-id]', els => els.map(e => e.dataset.id));
+  await rswipe(rids[0], 140); await sleep(800);
+  st = await S();
+  ok('Routine: nach rechts wischen erledigt', st.log.some(l => l.taskId === rids[0] && l.type === 'done') && await p.$$eval('#routineList .r-item.is-done', els => els.length) >= 1);
+  await rswipe(rids[1], -140); await sleep(500);
+  st = await S();
+  ok('Routine: nach links heute auslassen', st.tasks.find(t => t.id === rids[1]).due === await p.evaluate(() => addDays(today(), 1)) && !(await p.$(`#routineList .r-item[data-id="${rids[1]}"]`)));
+  ok('Routine: kein Menü nach dem Wischen', !(await p.evaluate(() => document.querySelector('#sheet').classList.contains('open'))));
   // Antippen öffnet weiterhin das Menü
   await p.$eval(`#focusList .task[data-id="${ids3[0]}"] .task-body`, e => e.click()); await sleep(300);
   ok('Antippen öffnet weiter das Menü', await p.evaluate(() => document.querySelector('#sheet').classList.contains('open')));

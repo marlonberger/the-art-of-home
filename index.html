@@ -168,9 +168,16 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
-#main .task{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#main .task > *{transform:translateX(var(--dx,0px));transition:transform .22s var(--ease)}
-#main .task.swiping > *{transition:none}
+#main .task,#main .r-item[data-id]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative}
+#main .task > *,#main .r-item > *{transform:translateX(var(--dx,0px));transition:transform .22s var(--ease)}
+#main .task.swiping > *,#main .r-item.swiping > *{transition:none}
+#main .routine{overflow:hidden}
+#main .swiping .r-min,#main .swiping .icon-btn,#main .swiping .tag{opacity:0;transition:opacity .1s}
+#main .r-item::before{content:"";position:absolute;inset:2px 0;border-radius:10px;display:flex;align-items:center;padding:0 16px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .15s,background .15s,color .15s}
+#main .r-item.sw-right::before{content:"✓  Erledigt";opacity:1;justify-content:flex-start;background:var(--sage-soft);color:var(--sage-ink)}
+#main .r-item.sw-left::before{content:"Heute auslassen  →";opacity:1;justify-content:flex-end;background:var(--bronze-soft);color:var(--bronze)}
+#main .r-item.sw-armed.sw-right::before{background:var(--sage);color:#fff;font-weight:600}
+#main .r-item.sw-armed.sw-left::before{background:var(--bronze);color:#fff;font-weight:600}
 #main .task::before{content:"";position:absolute;inset:3px;border-radius:var(--r);display:flex;align-items:center;padding:0 18px;font-size:13px;font-weight:500;letter-spacing:.02em;opacity:0;pointer-events:none;transition:opacity .15s,background .15s,color .15s}
 #main .task.sw-right::before{content:"✓  Erledigt";opacity:1;justify-content:flex-start;background:var(--sage-soft);color:var(--sage-ink)}
 #main .task.sw-left::before{content:"Auf morgen  →";opacity:1;justify-content:flex-end;background:var(--bronze-soft);color:var(--bronze)}
@@ -581,7 +588,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '19'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '20'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1521,7 +1528,7 @@ function viewToday() {
           ${p.sundayRest ? '' : `<span class="toggle-row"><span>Leichter Tag</span><button class="switch" role="switch" aria-checked="${p.light}" aria-label="Leichter Tag: nur Minimalversionen" data-a="toggleLight"></button></span>`}
         </div>
         ${p.light ? '<p class="note" style="margin:-4px 0 14px">Leichter Tag: Jede Aufgabe nur in der 5-Minuten-Version.</p>' : ''}
-        ${!state.meta.swiped && focusItems.length && matchMedia('(pointer:coarse)').matches ? '<p class="note swipe-hint">Tipp: Nach rechts wischen erledigt, nach links verschiebt auf morgen.</p>' : ''}
+        ${!state.meta.swiped && focusItems.length && matchMedia('(pointer:coarse)').matches ? '<p class="note swipe-hint">Tipp: Nach rechts wischen erledigt, nach links verschiebt auf morgen. Das geht auch bei der Routine.</p>' : ''}
         ${focusList}${waiting}
       </section>
       ${extra}
@@ -3654,8 +3661,8 @@ window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); ren
 let swipe = null, swipeBlockUntil = 0;
 const SWIPE_AT = 80;
 function swipeStart(target, x, y, id) {
-  const li = target.closest && target.closest('#main .task[data-id]');
-  if (!li || li.classList.contains('done') || li.classList.contains('completing') || target.closest('.check, .icon-btn')) { swipe = null; return; }
+  const li = target.closest && target.closest('#main .task[data-id], #main .r-item[data-id]');
+  if (!li || li.classList.contains('done') || li.classList.contains('completing') || li.classList.contains('ticking') || target.closest('.check, .r-check, .icon-btn')) { swipe = null; return; }
   swipe = { li, id: li.dataset.id, x, y, dx: 0, active: false, pid: id };
 }
 function swipeMove(x, y) {
@@ -3680,7 +3687,12 @@ function swipeEnd(cancelled) {
   if (cancelled || Math.abs(s.dx) <= SWIPE_AT) return;
   if (state && !state.meta.swiped) { state.meta.swiped = true; save(); }
   const el = { dataset: { id: s.id, mode: 'full' }, closest: () => null };
-  try { if (s.dx > 0) actions.complete(el); else actions.postpone(el); } catch (err) { reportErr(err, 'Das hat nicht geklappt.'); }
+  const routine = li.classList.contains('r-item');
+  try {
+    if (s.dx > 0) (routine ? actions.routineDone : actions.complete)(el);
+    else if (routine) { const e = moveTask(s.id, addDays(today(), 1)); render(); if (e) toast('Heute ausgelassen', { label: 'Rückgängig', fn: () => { undoLog(e.id); render(); } }); }
+    else actions.postpone(el);
+  } catch (err) { reportErr(err, 'Das hat nicht geklappt.'); }
 }
 if ('ontouchstart' in window) {
   document.addEventListener('touchstart', e => { if (e.touches.length !== 1) { swipe = null; return; } const t = e.touches[0]; swipeStart(e.target, t.clientX, t.clientY, t.identifier); }, { passive: true });
@@ -3694,7 +3706,7 @@ if ('ontouchstart' in window) {
   document.addEventListener('pointerup', e => { if (swipe && e.pointerId === swipe.pid) swipeEnd(false); });
   document.addEventListener('pointercancel', e => { if (swipe && e.pointerId === swipe.pid) swipeEnd(true); });
 }
-document.addEventListener('click', e => { if (Date.now() < swipeBlockUntil && e.target.closest('#main .task')) { e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('click', e => { if (Date.now() < swipeBlockUntil && e.target.closest('#main .task, #main .r-item')) { e.stopPropagation(); e.preventDefault(); } }, true);
 /* Navigation reagiert schon beim Antippen, nicht erst beim Loslassen */
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
