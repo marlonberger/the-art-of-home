@@ -108,6 +108,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Antippen öffnet weiterhin das Menü
   await p.$eval(`#focusList .task[data-id="${ids3[0]}"] .task-body`, e => e.click()); await sleep(300);
   ok('Antippen öffnet weiter das Menü', await p.evaluate(() => document.querySelector('#sheet').classList.contains('open')));
+  /* ---------- Waschtage ---------- */
+  await p.evaluate(() => { closeSheet(); state.tasks = state.tasks.filter(t => !/waschtag/i.test(t.title)); state.tasks.push({ id: 'w1', title: 'Waschtag', roomId: null, minutes: 15, minVersion: 'x', priority: 2, recur: { type: 'weekly', weekday: 6, interval: 1 }, due: today(), notes: '', products: [], applianceIds: [] }, { id: 'w2', title: 'Zweiter Waschtag', roomId: null, minutes: 15, minVersion: 'x', priority: 2, recur: { type: 'weekly', weekday: 2, interval: 1 }, due: today(), notes: '', products: [], applianceIds: [] }); save(); location.hash = '#/haushalt/waesche'; }); await sleep(400);
+  const on0 = await p.$$eval('[data-a="washDay"].on', els => els.map(e => e.dataset.d).join(','));
+  ok('Waschtage zeigen bestehende Tage (Di, Sa)', on0 === '2,6', on0);
+  await p.$eval('[data-a="washDay"][data-d="1"]', e => e.click()); await sleep(200);
+  let ws = await p.evaluate(() => state.tasks.filter(t => /waschtag/i.test(t.title)).map(t => ({ id: t.id, title: t.title, days: t.recur.days, wd: t.recur.weekday, due: t.due })));
+  ok('Montag dazu: eine Aufgabe für Mo, Di, Sa', ws.length === 1 && ws[0].id === 'w1' && JSON.stringify(ws[0].days) === '[1,2,6]', JSON.stringify(ws));
+  ok('Nächster Termin auf einem Waschtag', [1, 2, 6].includes(new Date(ws[0].due + 'T12:00').getDay()));
+  for (const d of ['2', '6']) { await p.$eval(`[data-a="washDay"][data-d="${d}"]`, e => e.click()); await sleep(150); }
+  ws = await p.evaluate(() => state.tasks.filter(t => /waschtag/i.test(t.title)).map(t => ({ days: t.recur.days, wd: t.recur.weekday })));
+  ok('Nur noch Montag', ws.length === 1 && ws[0].wd === 1 && !ws[0].days, JSON.stringify(ws));
+  await p.$eval('[data-a="washDay"][data-d="1"]', e => e.click()); await sleep(150);
+  ok('Alle abgewählt: kein Waschtag mehr', await p.evaluate(() => !state.tasks.some(t => /waschtag/i.test(t.title))));
+  await p.$eval('#toastBtn', e => e.click()); await sleep(200);
+  ok('Rückgängig bringt Montag zurück', await p.evaluate(() => state.tasks.filter(t => /waschtag/i.test(t.title)).length === 1));
+  await p.evaluate(() => { state.tasks = state.tasks.filter(t => !/waschtag/i.test(t.title)); save(); render(); }); await sleep(150);
+  ok('Ohne Waschtag: Hinweis', /Noch kein fester Waschtag/.test(await p.$eval('.wash-days', e => e.textContent)));
+  await p.$eval('[data-a="washDay"][data-d="4"]', e => e.click()); await sleep(200);
+  const nw = await p.evaluate(() => state.tasks.find(t => t.title === 'Waschtag'));
+  ok('Neuer Waschtag am Donnerstag angelegt', nw && nw.recur.weekday === 4 && nw.minutes === 15 && nw.minVersion.length > 0);
+  ok('Sonntag bei freiem Sonntag nicht wählbar', !(await p.$('[data-a="washDay"][data-d="0"]')));
+  await p.screenshot({ path: ENV.OUT + '/waschtage.png' });
   await b.close();
   console.log(results.join('\n')); console.log('\nFehler:', errors.length ? errors.join('\n') : 'keine');
 })().catch(e => { console.log(results.join('\n')); console.error('TESTABBRUCH', e); process.exit(1); });

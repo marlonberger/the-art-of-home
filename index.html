@@ -168,6 +168,8 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+.wash-days{margin:0 0 22px}
+.wash-head{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .nl-kv{margin:8px 0 6px}
 .chat-mic.listening{background:var(--sage);color:#fff}
 #main .task,#main .r-item[data-id]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative}
@@ -590,7 +592,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '22'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '23'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1703,13 +1705,38 @@ function viewHousehold(sub) {
     <nav class="seg subnav" aria-label="Haushaltsbereiche">${HH_TABS.map(([id, l]) => `<a href="#/haushalt/${id}" class="${id === tab ? 'on' : ''}" ${id === tab ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>${body}</div>`;
 }
 
+/* Waschtage: eine Aufgabe „Waschtag“, die an den gewählten Wochentagen ansteht */
+const washTasks = () => state.tasks.filter(t => !t.done && /^(?:zweiter\s+)?waschtag$/i.test(t.title.trim()));
+function washDays() {
+  const ds = new Set();
+  for (const t of washTasks()) { if (t.recur.type === 'daily') [1, 2, 3, 4, 5, 6, 0].forEach(d => ds.add(d)); else if (t.recur.type === 'weekly') (Array.isArray(t.recur.days) && t.recur.days.length > 1 ? t.recur.days : [Number(t.recur.weekday)]).forEach(d => ds.add(d)); }
+  return ds;
+}
+function setWashDays(days) {
+  const old = washTasks(); const snapshot = state.tasks.map(t => ({ ...t, recur: { ...t.recur } }));
+  const main = old.find(t => /^waschtag$/i.test(t.title.trim())) || old[0];
+  const sorted = wdOrder([...days]);
+  state.tasks = state.tasks.filter(t => !old.includes(t) || t === main);
+  if (!sorted.length) { if (main) state.tasks = state.tasks.filter(t => t !== main); }
+  else {
+    const recur = sorted.length > 1 ? { type: 'weekly', interval: 1, weekday: sorted[0], days: sorted } : { type: 'weekly', interval: 1, weekday: sorted[0] };
+    const sundayOk = sorted.includes(0);
+    const apps = state.appliances.filter(a => /wasch|trockner/i.test(a.name) && !isRobot(a)).map(a => a.id);
+    const t = main || { id: uid(), title: 'Waschtag', roomId: (state.rooms.find(r => /wasch|keller/i.test(r.name)) || {}).id || null, minutes: 15, minVersion: 'Eine Maschine starten.', priority: 2, notes: 'Die Wäsche-Warteschlange unter Haushalt → Wäsche hilft beim Sortieren.', products: [], applianceIds: apps, active: true, done: false };
+    t.title = 'Waschtag'; t.recur = recur; t.sundayOk = sundayOk || !!t.sundayOk && sorted.includes(0);
+    t.due = firstDue(recur, today(), state.settings.sundayFree && !t.sundayOk);
+    if (!main) state.tasks.push(t);
+  }
+  save(); render();
+  toast(sorted.length ? `Waschtag: ${sorted.length === 1 ? WD[sorted[0]] : wdList(sorted)}` : 'Kein fester Waschtag mehr', { label: 'Rückgängig', fn: () => { state.tasks = snapshot; save(); render(); } });
+}
 function hhLaundry() {
   const draft = ui.laundryDraft || [];
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const quick = `<form class="panel" data-f="laundryParse" novalidate style="margin-bottom:8px">
       <div class="field" style="margin-bottom:10px"><label for="lw-text">Was muss gewaschen werden?</label>
       <textarea class="input" id="lw-text" name="text" rows="2" maxlength="600" style="min-height:76px" placeholder="z. B. „Zwei Hemden, Bettwäsche, Handtücher und die schwarzen Jeans“"></textarea>
-      <span class="hint">Tippe auf das Mikrofon deiner Tastatur und sprich einfach drauflos. Komma oder „und“ trennt die Stücke.</span>
+      <span class="hint">${SR ? 'Tippe auf „Sprechen“ und zähl einfach auf, kurze Pausen sind kein Problem.' : 'Tippe auf das Mikrofon deiner Tastatur und sprich einfach drauflos.'} Komma oder „und“ trennt die Stücke.</span>
       <div class="err" data-err="laundryParse"></div></div>
       <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Erkennen</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic">${I('mic', 'i-sm')}Sprechen</button>` : ''}</div></form>`;
   const draftHtml = draft.length ? `<section class="section" style="margin-top:22px"><div class="section-head"><h2 class="h2">Erkannt</h2><span class="count">${plural(draft.length, 'Stück', 'Stücke')}</span></div>
@@ -1736,7 +1763,10 @@ function hhLaundry() {
       <button class="btn btn-soft btn-sm" data-a="laundryLoadNext" data-load="${esc(id)}">${loadNext(ls)}</button>
       <button class="icon-btn" data-a="laundryLoadDelete" data-load="${esc(id)}" aria-label="Ladung entfernen">${I('x', 'i-sm')}</button></li>`; }).join('');
 
-  return `${quick}${draftHtml}
+  const wd = washDays(); const sunFree = state.settings.sundayFree;
+  const washHtml = `<div class="wash-days"><div class="wash-head"><span class="label" style="margin:0">Waschtage</span><span class="note" style="margin:0">${wd.size ? 'Die Aufgabe „Waschtag“ steht an diesen Tagen an.' : 'Noch kein fester Waschtag. Tippe einen Tag an.'}</span></div>
+    <div class="day-pick">${[1, 2, 3, 4, 5, 6, 0].filter(d => !sunFree || d !== 0 || wd.has(0)).map(d => `<button class="${wd.has(d) ? 'on' : ''}" data-a="washDay" data-d="${d}" aria-pressed="${wd.has(d)}" aria-label="Waschtag ${WD[d]}">${WDS[d]}</button>`).join('')}</div></div>`;
+  return `${washHtml}${quick}${draftHtml}
     <section class="section"><div class="section-head"><h2 class="h2">Maschinen</h2><span class="count">${groups.length ? plural(groups.length, 'Ladung', 'Ladungen') + ' bereit' : ''}</span></div>${groupsHtml}</section>
     ${runningHtml ? `<section class="section"><div class="section-head"><h2 class="h2">Läuft gerade</h2></div><ul class="rows">${runningHtml}</ul></section>` : ''}
   <section class="section"><div class="section-head"><h2 class="h2">Pflegeguide</h2><span class="count">Richtwerte</span></div>
@@ -2814,6 +2844,7 @@ const actions = {
   },
   feedback: () => openFeedback(),
   remAll: () => { ui.remAll = !ui.remAll; render(); },
+  washDay: el => { const d = Number(el.dataset.d); const ds = washDays(); if (ds.has(d)) ds.delete(d); else ds.add(d); setWashDays(ds); },
   rhythmSet: el => {
     const d = RHYTHM_DEFS.find(x => x.key === el.dataset.k); if (!d) return;
     const ts = state.tasks.filter(t => !t.done && d.match(t)); if (!ts.length) return;
