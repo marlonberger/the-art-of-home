@@ -161,6 +161,14 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:var(--r);background:var(--bronze-soft);color:var(--text);font-size:13.5px;margin-bottom:22px}
 .banner .i{color:var(--bronze);margin-top:1px}
 .banner.alert{background:var(--alert-soft)}
+.banner-title{display:block;font-weight:600;margin-bottom:3px}
+.banner-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.banner-actions .btn{min-height:40px}
+.banner-actions .btn-soft{background:var(--surface)}
+.banner-actions .btn-soft:hover{background:var(--stone)}
+.inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
+.file-btn{cursor:pointer;position:relative}
+.file-btn:focus-within{outline:2px solid var(--sage);outline-offset:2px}
 .banner.alert .i{color:var(--alert)}
 .empty{padding:34px 8px;text-align:center;color:var(--text-2)}
 .empty .i{width:30px;height:30px;color:var(--taupe);margin-bottom:10px}
@@ -424,12 +432,71 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastBtn" data-a="toastAction" class="hidden"></button></div>
 <noscript><p style="padding:24px">Diese App benötigt JavaScript.</p></noscript>
 <script>
+/* Startschutz: fängt Fehler ab, auch wenn das Hauptskript gar nicht erst läuft */
+(function () {
+  var errs = window.__aohErrors = [];
+  function note(msg, where) {
+    msg = String(msg || 'Unbekannter Fehler');
+    if (/^Script error\.?$/.test(msg) || /ResizeObserver loop/.test(msg)) return null;
+    var d = new Date(); var e = { t: d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE'), msg: msg.slice(0, 300), where: String(where || '').slice(0, 300) };
+    errs.push(e); if (errs.length > 8) errs.shift();
+    return e;
+  }
+  window.__aohNote = note;
+  window.addEventListener('error', function (ev) {
+    var e = note(ev.message || (ev.error && ev.error.message), ev.error && ev.error.stack ? ev.error.stack.split('\n').slice(0, 3).join(' | ') : (ev.filename || '') + ':' + (ev.lineno || ''));
+    if (e && window.__aohReady && window.__aohOnError) window.__aohOnError(e);
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev.reason; var e = note(r && r.message ? r.message : r, r && r.stack ? String(r.stack).split('\n').slice(0, 3).join(' | ') : 'Promise');
+    if (e && window.__aohReady && window.__aohOnError) window.__aohOnError(e);
+  });
+  function shareText(text, done) {
+    if (navigator.share) { navigator.share({ text: text }).then(function () { done('Geteilt'); }).catch(function (x) { if (!x || x.name !== 'AbortError') copy(text, done); }); return; }
+    copy(text, done);
+  }
+  function copy(text, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done('Kopiert'); }, function () { done('Kopieren nicht möglich'); });
+    else done('Kopieren nicht möglich');
+  }
+  window.__aohFatal = function (err) {
+    if (err) note(err.message || err, err.stack ? String(err.stack).split('\n').slice(0, 3).join(' | ') : 'Start');
+    if (document.getElementById('aohFatal')) return;
+    var box = document.createElement('div'); box.id = 'aohFatal';
+    box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-labelledby', 'aohFatalT');
+    box.style.cssText = 'position:fixed;inset:0;z-index:999;overflow:auto;background:var(--bg,#F6F2EA);color:var(--text,#2A2724);padding:calc(48px + env(safe-area-inset-top)) 24px 48px;font:15px/1.55 -apple-system,system-ui,sans-serif';
+    var report = 'The Art of Home – Fehlerbericht\n' + new Date().toLocaleString('de-DE') + '\n' + navigator.userAgent + '\n' + location.hash + '\n\n' + errs.map(function (e) { return e.t + '  ' + e.msg + (e.where ? '\n   ' + e.where : ''); }).join('\n');
+    box.innerHTML = '<div style="max-width:520px;margin:0 auto"><h1 id="aohFatalT" style="font:400 34px/1.15 Georgia,serif;margin:0 0 14px">Da ist etwas schiefgelaufen</h1>' +
+      '<p style="margin:0 0 24px;opacity:.8">Deine Daten sind weiterhin auf diesem Gerät gespeichert. Lade die App neu. Wenn der Fehler bleibt, schick den Fehlerbericht an Marlon und sichere vorsichtshalber deine Daten.</p>' +
+      '<div style="display:flex;flex-direction:column;gap:10px">' +
+      '<button type="button" id="aohReload" style="min-height:48px;border-radius:14px;border:0;background:var(--text,#2A2724);color:var(--bg,#F6F2EA);font:500 15px system-ui">Neu laden</button>' +
+      '<button type="button" id="aohReport" style="min-height:48px;border-radius:14px;border:0;background:var(--surface-2,#EEE8DE);color:inherit;font:500 15px system-ui">Fehlerbericht senden</button>' +
+      '<button type="button" id="aohData" style="min-height:48px;border-radius:14px;border:0;background:var(--surface-2,#EEE8DE);color:inherit;font:500 15px system-ui">Daten sichern</button></div>' +
+      '<p id="aohMsg" role="status" style="min-height:22px;margin:12px 0;font-size:13px;opacity:.75"></p>' +
+      '<pre style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;opacity:.6;margin:0"></pre></div>';
+    box.querySelector('pre').textContent = report;
+    document.body.appendChild(box);
+    var msg = box.querySelector('#aohMsg'); var done = function (t) { msg.textContent = t; };
+    box.querySelector('#aohReload').onclick = function () { location.reload(); };
+    box.querySelector('#aohReport').onclick = function () { shareText(report, done); };
+    box.querySelector('#aohData').onclick = function () {
+      var raw = null; try { raw = localStorage.getItem('artofhome.v1'); } catch (_) { raw = null; }
+      if (!raw) { done('Keine gespeicherten Daten gefunden.'); return; }
+      shareText(raw, function (t) { done(t === 'Kopiert' ? 'Daten kopiert. Füge den Text in eine Notiz ein.' : t); });
+    };
+  };
+  window.addEventListener('load', function () { setTimeout(function () { if (!window.__aohReady) window.__aohFatal(); }, 400); });
+})();
+</script>
+<script>
 'use strict';
 /* =====================================================================
    The Art of Home – Haushaltsplaner
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
+const APP_VERSION = '7'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -497,6 +564,8 @@ const ICONS = {
   undo: '<path d="M9 7.5 4.5 12 9 16.5"/><path d="M4.5 12h10a5 5 0 0 1 0 10h-2"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6c0-.8-.7-1.5-1.5-1.5H6c-.8 0-1.5.7-1.5 1.5v8c0 .8.7 1.5 1.5 1.5h2.5"/>',
   download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>',
+  share: '<path d="M12 3.5v11M8.2 7.3 12 3.5l3.8 3.8"/><path d="M8.6 10.5H6.8c-.7 0-1.3.6-1.3 1.3v7.4c0 .7.6 1.3 1.3 1.3h10.4c.7 0 1.3-.6 1.3-1.3v-7.4c0-.7-.6-1.3-1.3-1.3h-1.8"/>',
+  message: '<path d="M4.5 6.3c0-.9.7-1.6 1.6-1.6h11.8c.9 0 1.6.7 1.6 1.6v8.4c0 .9-.7 1.6-1.6 1.6H10l-4.3 3.4v-3.4h0c-.7 0-1.2-.7-1.2-1.6z"/>',
   leaf: '<path d="M5 19c0-8 5-13.5 14.5-14-.5 9.5-6 14.5-14 14.5zM5 19l7-7"/>',
   arrow: '<path d="M5 12h14M13.5 6.5 19 12l-5.5 5.5"/>',
   later: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.2h3.2"/><path d="M12 8.5V12l2.5 1.5"/>',
@@ -960,6 +1029,12 @@ function viewToday() {
   const banners = [];
   if (loadNotice) banners.push(`<div class="banner alert">${I('info')}<div>${esc(loadNotice)} <button class="link-btn" data-a="dismissNotice">Verstanden</button></div></div>`);
   if (!storageOK) banners.push(`<div class="banner alert">${I('info')}<div>Speichern ist gerade nicht möglich. Exportiere ein Backup in den Einstellungen.</div></div>`);
+  const showInstall = installHintApplies() && !(state.meta.installSnooze && state.meta.installSnooze > T);
+  if (showInstall) banners.push(installHintHtml('today'));
+  else if (backupDue()) {
+    const ago = state.meta.lastBackup ? `Die letzte Sicherung ist ${plural(diffDays(state.meta.lastBackup, T), 'Tag', 'Tage')} her.` : 'Du hast noch keine Sicherung gemacht.';
+    banners.push(`<div class="banner" id="backupHint">${I('download')}<div><strong class="banner-title">Zeit für ein Backup</strong>Deine Daten liegen nur auf diesem Gerät. ${ago}<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="exportFile">${I('download', 'i-sm')}Jetzt sichern</button><button class="btn btn-ghost btn-sm" data-a="snoozeBackup">Später</button></div></div></div>`);
+  }
   if (nowHM >= state.settings.reminderTime && p.focus.length && !p.sundayRest) banners.push(`<div class="banner">${I('bell')}<div>Es ist nach ${esc(state.settings.reminderTime)} Uhr. Noch ${plural(p.focus.length, 'Aufgabe', 'Aufgaben')} im Fokus. Die Minimalversion zählt genauso.</div></div>`);
 
   let lede;
@@ -1461,11 +1536,14 @@ function viewSettings() {
     </section>
   </form>
   <section class="section"><div class="section-head"><h2 class="h2">Backup</h2></div>
-    <p class="note">Dein Haushalt als Text. Kopiere ihn an einen sicheren Ort oder füge ihn auf einem anderen Gerät ein.</p>
-    <div class="row-actions" style="margin:12px 0 22px"><button class="btn btn-soft" data-a="exportShow">${I('copy', 'i-sm')}Backup anzeigen und kopieren</button><button class="btn btn-ghost" data-a="exportFile">${I('download', 'i-sm')}Als Datei sichern</button></div>
+    <p class="note">Dein Haushalt als Datei oder Text. Bewahre ihn an einem sicheren Ort auf, zum Beispiel in iCloud Drive, oder übertrage ihn auf ein anderes Gerät. ${state.meta.lastBackup ? `Letzte Sicherung: ${state.meta.lastBackup === today() ? 'heute' : fmtLong(state.meta.lastBackup)}.` : 'Noch keine Sicherung.'}</p>
+    <div class="row-actions" style="margin:12px 0 22px"><button class="btn btn-soft" data-a="exportFile">${I('download', 'i-sm')}Als Datei sichern</button><button class="btn btn-ghost" data-a="exportShow">${I('copy', 'i-sm')}Als Text kopieren</button></div>
     <form data-f="import" novalidate><div class="field"><label for="imp">Backup einfügen</label><textarea class="input code" id="imp" name="data" placeholder="Hier den kopierten Backup-Text einfügen"></textarea><div class="err" data-err="import"></div></div>
-      <button class="btn btn-soft" type="submit">Importieren</button></form>
+      <div class="row-actions"><button class="btn btn-soft" type="submit">Importieren</button><label class="btn btn-ghost file-btn">${I('download', 'i-sm')}Datei wählen<input class="sr" type="file" accept=".json,application/json,text/plain" data-ch="importFile"></label></div></form>
   </section>
+  <section class="section"><div class="section-head"><h2 class="h2">Feedback</h2></div>
+    <p class="note">Etwas funktioniert nicht oder fehlt dir? Schreib es kurz auf, es geht per Nachricht an ${esc(FEEDBACK_NAME)}.</p>
+    <button class="btn btn-soft" data-a="feedback" style="margin-top:12px">${I('message', 'i-sm')}Feedback geben</button></section>
   <section class="section"><div class="section-head"><h2 class="h2">Plan neu einrichten</h2></div>
     <p class="note">Beantworte die Fragen noch einmal, zum Beispiel nach einem Umzug. Am Ende ersetzt der neue Plan Aufgaben, Räume, Vorräte und Geräte.</p>
     <button class="btn btn-soft" data-a="replan" style="margin-top:12px">Fragen starten</button></section>
@@ -1473,13 +1551,15 @@ function viewSettings() {
     <p class="note">Löscht alle Daten auf diesem Gerät. Danach startest du mit der Einrichtung.</p>
     <button class="btn btn-danger" data-a="resetAll" style="margin-top:12px">Alles zurücksetzen</button></section>
   <section class="section"><div class="section-head"><h2 class="h2">Auf dem Handy</h2></div>
-    <p class="note">Öffne die App im Browser deines Handys und wähle „Zum Home-Bildschirm“. Sie startet dann wie eine eigene App. Die Daten liegen pro Gerät; zum Übertragen nutzt du das Backup.</p></section>
+    <p class="note">${isStandalone() ? 'Die App läuft als eigene App vom Home-Bildschirm.' : 'Öffne die App im Browser deines Handys und wähle „Zum Home-Bildschirm“. Sie startet dann wie eine eigene App.'} Die Daten liegen pro Gerät; zum Übertragen nutzt du das Backup.</p>
+    <p class="note" style="margin-top:18px">Version ${APP_VERSION}</p></section>
   </div>`;
 }
 
 function viewMore() {
   return `<div class="view"><header class="page-head"><p class="eyebrow">Mehr</p><h1 class="display">The Art <em>of Home</em></h1></header>
     <ul class="rows more-list">${NAV.filter(n => !MOBILE_NAV.includes(n.id)).map(n => `<li class="row"><a class="row-main" href="#/${n.id}" style="display:flex;align-items:center;gap:16px;text-decoration:none">${I(n.icon)}<span class="row-title" style="font-family:var(--serif);font-size:22px">${n.label}</span></a>${I('right', 'chev i-sm')}</li>`).join('')}</ul>
+    <ul class="rows more-list" style="margin-top:8px"><li class="row"><button class="row-main" data-a="feedback" style="display:flex;align-items:center;gap:16px;text-align:left;width:100%">${I('message')}<span class="row-title" style="font-family:var(--serif);font-size:22px">Feedback geben</span></button>${I('right', 'chev i-sm')}</li></ul>
     <p class="note" style="margin-top:34px">Alle Daten bleiben auf diesem Gerät.</p></div>`;
 }
 
@@ -1524,6 +1604,81 @@ function confirmSheet(title, text, label, fn, danger = true) {
   openSheet(title, `<p class="muted" style="margin:0 0 22px">${text}</p><div class="row-actions"><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-a="confirmYes">${esc(label)}</button><button class="btn btn-ghost" data-a="closeSheet">Abbrechen</button></div>`);
   pendingConfirm = fn;
 }
+
+/* ---------- Gerät, Installation, Teilen ---------- */
+const isStandalone = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (_) { return false; } };
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = () => /Android/.test(navigator.userAgent);
+const installHintApplies = () => /^https?:$/.test(location.protocol) && !isStandalone() && (isIOS() || isAndroid());
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (state || ui.onb) { if (!sheetOpen() && (!ui.onb || ui.onb.step === 0)) render(); } });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('App installiert'); });
+
+function installHintHtml(context) {
+  const steps = isIOS()
+    ? (context === 'welcome'
+      ? `Tippe in Safari unten auf Teilen ${I('share', 'i-sm inline-i')} und dann auf „Zum Home-Bildschirm“. Öffne die App danach vom Home-Bildschirm aus und richte sie dort ein. Die App auf dem Home-Bildschirm hat einen eigenen Speicher. Was du hier im Browser einrichtest, ist dort nicht zu sehen.`
+      : `Im Browser kann Safari deine Daten löschen, wenn du die Seite eine Weile nicht öffnest. Die App auf dem Home-Bildschirm hat einen eigenen Speicher. So nimmst du deine Daten mit: <strong>1.</strong> Backup kopieren. <strong>2.</strong> Unten auf Teilen ${I('share', 'i-sm inline-i')} und „Zum Home-Bildschirm“ tippen. <strong>3.</strong> Die neue App öffnen, „Ich habe ein Backup“ wählen und den Text einfügen.`)
+    : (installPrompt ? 'Installiert startet sie im Vollbild und funktioniert auch offline.' : 'Öffne das Browser-Menü und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“.');
+  const btns = [];
+  if (installPrompt && !isIOS()) btns.push(`<button class="btn btn-primary btn-sm" data-a="installApp">Installieren</button>`);
+  if (isIOS() && context !== 'welcome') btns.push(`<button class="btn btn-soft btn-sm" data-a="copyBackupQuick">${I('copy', 'i-sm')}Backup kopieren</button>`);
+  if (context !== 'welcome') btns.push(`<button class="btn btn-ghost btn-sm" data-a="snoozeInstall">Später</button>`);
+  return `<div class="banner install" id="installHint">${I('share')}<div><strong class="banner-title">${context === 'welcome' ? 'Tipp, bevor du startest' : 'Leg die App auf den Home-Bildschirm'}</strong>${context === 'welcome' && !isIOS() ? 'Installiere die App zuerst. ' : ''}${steps}${btns.length ? `<div class="banner-actions">${btns.join('')}</div>` : ''}</div></div>`;
+}
+
+function backupDue() {
+  if (!state) return false;
+  const T = today(); const m = state.meta;
+  if (m.backupSnooze && m.backupSnooze > T) return false;
+  return diffDays(m.lastBackup || m.created || T, T) >= 14;
+}
+function markBackup() { state.meta.lastBackup = today(); delete state.meta.backupSnooze; save(); }
+function requestPersist() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); } catch (_) { /* egal */ }
+}
+
+async function shareOrCopy(text, { shared = 'Geteilt', copied = 'Kopiert' } = {}) {
+  if (navigator.share) {
+    try { await navigator.share({ text }); toast(shared); return true; }
+    catch (e) { if (e && e.name === 'AbortError') return false; }
+  }
+  try { await navigator.clipboard.writeText(text); toast(copied); return true; }
+  catch (_) { toast('Teilen und Kopieren gehen hier nicht.'); return false; }
+}
+
+function diagText() {
+  const errs = (window.__aohErrors || []).slice(-5);
+  return ['— Technische Infos —',
+    `Version: ${APP_VERSION}`,
+    `Gerät: ${navigator.userAgent}`,
+    `Als App installiert: ${isStandalone() ? 'ja' : 'nein'}`,
+    `Bildschirm: ${window.innerWidth}×${window.innerHeight}`,
+    `Ansicht: ${location.hash || '#/heute'}${ui.onb ? ` (Einrichtung, Schritt ${ui.onb.step})` : ''}`,
+    state ? `Plan: ${state.tasks.length} Aufgaben, ${state.rooms.length} Räume, seit ${state.meta.created}` : 'Plan: noch keiner',
+    errs.length ? 'Letzte Fehler:\n' + errs.map(e => `  ${e.t} ${e.msg}${e.where ? '\n    ' + e.where : ''}`).join('\n') : 'Letzte Fehler: keine'
+  ].join('\n');
+}
+
+function openFeedback() {
+  openSheet('Feedback geben', `<form data-f="feedback" novalidate>
+    <p class="note" style="margin-top:0">Was gefällt dir, was stört, was fehlt? Auch Kleinigkeiten helfen. Beim Senden öffnet sich das Teilen-Menü, zum Beispiel für WhatsApp oder iMessage an ${esc(FEEDBACK_NAME)}.</p>
+    <div class="field"><label for="fb-text">Deine Nachricht</label><textarea class="input" id="fb-text" name="text" rows="5" placeholder="Zum Beispiel: Beim Wäsche-Diktat wurde … falsch erkannt." data-autofocus></textarea><div class="err" data-err="text"></div></div>
+    <label class="check-line"><input type="checkbox" name="diag" checked><span>Technische Infos anhängen (Version, Gerät, aktuelle Seite, letzte Fehler, keine Haushaltsdaten)</span></label>
+    <div class="row-actions" style="margin-top:18px"><button class="btn btn-primary" type="submit">${I('send', 'i-sm')}Senden</button><button class="btn btn-ghost" type="button" data-a="closeSheet">Abbrechen</button></div></form>`);
+}
+
+let lastErrToast = 0;
+function reportErr(err, msg) {
+  console.error(err);
+  if (window.__aohNote) window.__aohNote(err && err.message ? err.message : err, err && err.stack ? String(err.stack).split('\n').slice(0, 3).join(' | ') : '');
+  toast(msg, { label: 'Melden', fn: openFeedback });
+}
+window.__aohOnError = () => {
+  if (Date.now() - lastErrToast < 15000) return;
+  lastErrToast = Date.now();
+  try { toast('Da ist etwas schiefgelaufen', { label: 'Melden', fn: openFeedback }); } catch (_) { /* egal */ }
+};
 
 function setErr(form, key, msg) {
   const e = form.querySelector(`[data-err="${key}"]`) || document.querySelector(`[data-err="${key}"]`);
@@ -1874,17 +2029,41 @@ const actions = {
   },
   copyExport: async () => {
     const ta = $('#exportText'); if (!ta) return;
-    try { await navigator.clipboard.writeText(ta.value); toast('Backup kopiert'); }
-    catch (e) { ta.focus(); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (_) { ok = false; } toast(ok ? 'Backup kopiert' : 'Text ist markiert. Bitte manuell kopieren.'); }
+    try { await navigator.clipboard.writeText(ta.value); markBackup(); toast('Backup kopiert'); }
+    catch (e) { ta.focus(); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (_) { ok = false; } if (ok) markBackup(); toast(ok ? 'Backup kopiert' : 'Text ist markiert. Bitte manuell kopieren.'); }
   },
-  exportFile: () => {
+  exportFile: async () => {
+    const name = `art-of-home-backup-${today()}.json`; const json = JSON.stringify(state, null, 1);
     try {
-      const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `art-of-home-backup-${today()}.json`;
+      // Auf dem Handy über das Teilen-Menü („In Dateien sichern“, iCloud Drive, Nachricht …)
+      if (matchMedia('(pointer:coarse)').matches && navigator.canShare && typeof File === 'function') {
+        const file = new File([json], name, { type: 'application/json' });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: 'The Art of Home – Backup' }); markBackup(); render(); toast('Backup gesichert'); }
+          catch (e) { if (!e || e.name !== 'AbortError') toast('Teilen ging nicht. Nutze „Backup anzeigen und kopieren“.'); }
+          return;
+        }
+      }
+      const blob = new Blob([json], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-      toast('Backup-Datei erstellt');
-    } catch (e) { toast('Datei konnte nicht erstellt werden. Nutze „Backup anzeigen“.'); }
+      markBackup(); render(); toast('Backup-Datei gespeichert');
+    } catch (e) { toast('Datei konnte nicht erstellt werden. Nutze „Backup anzeigen und kopieren“.'); }
   },
+  copyBackupQuick: async () => {
+    const json = JSON.stringify(state);
+    try { await navigator.clipboard.writeText(json); markBackup(); toast('Backup kopiert. Jetzt zum Home-Bildschirm hinzufügen.'); }
+    catch (_) { actions.exportShow(); }
+  },
+  snoozeInstall: () => { state.meta.installSnooze = addDays(today(), 3); save(); render(); },
+  snoozeBackup: () => { state.meta.backupSnooze = addDays(today(), 7); save(); render(); },
+  installApp: async () => {
+    if (!installPrompt) return;
+    const p = installPrompt; installPrompt = null;
+    try { await p.prompt(); const r = await p.userChoice; if (r && r.outcome !== 'accepted') installPrompt = null; } catch (_) { /* egal */ }
+    render();
+  },
+  feedback: () => openFeedback(),
   resetAll: () => confirmSheet('Alles zurücksetzen?', 'Alle Aufgaben, Verläufe, Vorräte und Einstellungen auf diesem Gerät werden gelöscht. Danach startet die Einrichtung neu. Das lässt sich nicht rückgängig machen. Exportiere vorher ein Backup, wenn du unsicher bist.', 'Endgültig zurücksetzen', () => {
     try { localStorage.removeItem(STORE_KEY); } catch (_) { /* egal */ }
     state = null; ui.chat = []; ui.calDay = null; ui.calMonth = null; onbClear(); applyTheme();
@@ -1894,6 +2073,11 @@ const actions = {
 
 /* ---------- Änderungen (change) ---------- */
 const changes = {
+  importFile: el => {
+    const file = el.files && el.files[0]; const form = el.closest('form'); if (!file || !form) return;
+    file.text().then(t => { form.data.value = t; el.value = ''; forms[form.dataset.f](form); })
+      .catch(() => toast('Die Datei konnte nicht gelesen werden.'));
+  },
   recurType: el => {
     const f = el.closest('form'); const v = el.value;
     f.querySelector('.recur-weekly').classList.toggle('hidden', v !== 'weekly');
@@ -2073,6 +2257,13 @@ const forms = {
       state = next; rollDaily(); save(); applyTheme(); ui.calDay = null; ui.calMonth = null; render(); toast('Backup importiert');
     }, false);
   },
+  feedback: async f => {
+    clearErrs(f); const text = f.text.value.trim();
+    if (!text) { setErr(f, 'text', 'Schreib kurz, was dir aufgefallen ist.'); f.text.classList.add('invalid'); f.text.focus(); return; }
+    const msg = `Feedback zu The Art of Home\n\n${text}${f.diag.checked ? '\n\n' + diagText() : ''}`;
+    const ok = await shareOrCopy(msg, { shared: 'Danke für dein Feedback!', copied: `Kopiert. Füge den Text in eine Nachricht an ${FEEDBACK_NAME} ein.` });
+    if (ok) closeSheet();
+  },
   chat: f => {
     const q = f.q.value.trim(); if (!q) { f.q.focus(); return; }
     pushChat(q, detectIntent(q));
@@ -2219,7 +2410,7 @@ function buildPlan(a) {
   }
   Wk('Böden wischen', null, 15 + 5 * (floors - 1), 'Nur Küche und Bad.', { products: ['Wischmopp', 'Allzweckreiniger'], interval: 2, prio: 1 });
   for (const k of ['wohn', 'schlaf', 'buero', 'ess', 'kinder']) for (const id of (rid[k] || [])) Wk(`${rname(id)}: Oberflächen abstauben`, id, 10, 'Nur die sichtbarste Fläche.', { prio: 1, interval: ex.has('allergy') ? 1 : 2, products: ['Mikrofasertücher'] });
-  if (has('schlaf')) Wk('Bettwäsche wechseln', R('schlaf'), 10, 'Nur den Kopfkissenbezug.', { interval: ex.has('allergy') ? 1 : clamp(Number(a.bedding) || 2, 1, 4) });
+  if (has('schlaf')) Wk('Bettwäsche wechseln', R('schlaf'), 10, 'Nur den Kopfkissenbezug.', { interval: ex.has('allergy') ? 1 : clamp(Number(a.bedding) || 2, 1, 4), keep: ex.has('allergy') });
   if (has('bad')) Wk('Handtücher wechseln', R('bad'), 2, 'Nur das Handtuch am Waschbecken.');
   if (eq.has('washer') && a.laundry === 'fixed') {
     const ld = Number(a.laundryDay);
@@ -2274,14 +2465,15 @@ function buildPlan(a) {
   Lo('yearly', 'Heizkörper abstauben', null, 20, 'Nur im Wohnzimmer.', { months: [9] });
 
   /* --- Verteilung auf die Woche --- */
-  const days = st.sundayFree ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
+  // Ein freier Samstag (0 Minuten) bekommt keine Wochenaufgaben
+  const days = [1, 2, 3, 4, 5].concat(st.saturdayMinutes > 0 ? [6] : [], st.sundayFree ? [] : [0]);
   const budget = d => d === 0 ? st.sundayMinutes : d === 6 ? st.saturdayMinutes : st.weekdayMinutes;
   const load = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
   for (const d of days) load[d] += dailyMin;
   const eff = t => t.minutes / t.interval;
   for (const t of W) if (t.fixedDay !== undefined) { t.day = t.fixedDay; load[t.day] += eff(t); }
   const shop = W.find(t => t.title === 'Wocheneinkauf');
-  for (const t of W) if (t.beforeShop && shop) { let d = (shop.day + 6) % 7; if (!days.includes(d)) d = (d + 6) % 7; t.day = d; load[d] += eff(t); }
+  for (const t of W) if (t.beforeShop && shop) { let d = (shop.day + 6) % 7; for (let k = 0; k < 7 && !days.includes(d); k++) d = (d + 6) % 7; t.day = d; load[d] += eff(t); }
   const flex = W.filter(t => t.day === undefined);
   const capTotal = days.reduce((x, d) => x + budget(d), 0);
   const rare = L.reduce((x, t) => x + t.minutes / ({ monthly: 4.33, quarterly: 13, halfyear: 26, yearly: 52 }[t.type]), 0);
@@ -2291,6 +2483,12 @@ function buildPlan(a) {
     const c = flex.filter(t => t.prio === 1 && t.interval < 4).sort((x, y) => eff(y) - eff(x))[0];
     if (!c) break;
     demand -= eff(c); c.interval *= 2; demand += eff(c); downgraded.push(c.title);
+  }
+  // Reicht es immer noch nicht, finden auch normale Wochenaufgaben alle zwei Wochen statt (größte zuerst)
+  for (let g = 0; g < 40 && demand > capTotal; g++) {
+    const c = flex.filter(t => t.prio === 2 && t.interval < 2 && !t.beforeShop && !t.keep && t.minutes >= 10).sort((x, y) => eff(y) - eff(x))[0];
+    if (!c) break;
+    demand -= eff(c); c.interval = 2; demand += eff(c); downgraded.push(c.title);
   }
   const weekdaysFirst = a.style !== 'weekend';
   const spare = d => budget(d) - load[d];
@@ -2400,9 +2598,9 @@ function onbStepHtml(id) {
     case 'welcome': return {
       eyebrow: 'Willkommen', q: 'The Art <em>of Home</em>',
       sub: 'Ein ruhiger Plan für dein Zuhause. Ein paar Fragen, etwa drei Minuten. Danach hast du einen Plan, der zu deinen Räumen, deiner Zeit und deinen Gewohnheiten passt.',
-      body: `<ul class="onb-points"><li>${I('leaf', 'i-sm')}<span>Kurze Einheiten statt Großputz. Jede Aufgabe hat eine 5-Minuten-Version.</span></li><li>${I('calendar', 'i-sm')}<span>Die Aufgaben werden so verteilt, dass sie in deinen Zeitrahmen passen.</span></li><li>${I('info', 'i-sm')}<span>Alles bleibt auf diesem Gerät und lässt sich später ändern.</span></li></ul>
+      body: `${installHintApplies() ? installHintHtml('welcome') : ''}<ul class="onb-points"><li>${I('leaf', 'i-sm')}<span>Kurze Einheiten statt Großputz. Jede Aufgabe hat eine 5-Minuten-Version.</span></li><li>${I('calendar', 'i-sm')}<span>Die Aufgaben werden so verteilt, dass sie in deinen Zeitrahmen passen.</span></li><li>${I('info', 'i-sm')}<span>Alles bleibt auf diesem Gerät und lässt sich später ändern.</span></li></ul>
         <div class="onb-alt"><button class="link-btn" data-a="onbEmpty">Ohne Fragen mit leerem Plan starten</button><button class="link-btn" data-a="onbShowImport">Ich habe ein Backup</button></div>
-        <form data-f="onbImport" class="${ui.onbImport ? '' : 'hidden'}" novalidate style="margin-top:14px"><textarea class="input code" name="data" placeholder="Backup-Text hier einfügen" aria-label="Backup-Text"></textarea><div class="err" data-err="onbImport"></div><button class="btn btn-soft" type="submit" style="margin-top:10px">Backup laden</button></form>`
+        <form data-f="onbImport" class="${ui.onbImport ? '' : 'hidden'}" novalidate style="margin-top:14px"><textarea class="input code" name="data" placeholder="Backup-Text hier einfügen" aria-label="Backup-Text"></textarea><div class="err" data-err="onbImport"></div><div class="row-actions" style="margin-top:10px"><button class="btn btn-soft" type="submit">Backup laden</button><label class="btn btn-ghost file-btn">${I('download', 'i-sm')}Datei wählen<input class="sr" type="file" accept=".json,application/json,text/plain" data-ch="importFile"></label></div></form>`
     };
     case 'name': return {
       q: 'Wie dürfen wir dich nennen?', sub: 'Nur für die Begrüßung. Du kannst das Feld auch leer lassen.',
@@ -2480,7 +2678,17 @@ function onbStepHtml(id) {
       const overText = info.weekNeed > info.capTotal
         ? `Dein Zuhause braucht im Schnitt etwa ${fmtMin(info.weekNeed)} pro Woche, dein Rahmen sind ${dot(fmtMin(info.capTotal))}`
         : `An ${info.over.map(o => `${WD[o.d]} (+${o.over} Min.)`).join(', ')} reicht die Zeit nicht ganz.`;
-      const warn = info.over.length ? `<div class="banner" style="margin-top:18px">${I('info')}<div>${overText} Was an einem Tag nicht passt, steht dort unter „Wenn Zeit bleibt“. Du kannst zurückgehen und mehr Zeit einplanen, oder es so lassen und an vollen Tagen die 5-Minuten-Versionen nutzen.</div></div>` : '';
+      // Vorschlag: die kleinste Werktagszeit, mit der der Plan in den Rahmen passt
+      let rec = null, recTried = false;
+      if (info.weekNeed > info.capTotal * 1.05) {
+        for (const v of [10, 15, 20, 30, 45, 60].filter(v => v > Number(a.weekday))) {
+          recTried = true; const i2 = buildPlan({ ...a, weekday: String(v) }).info;
+          if (i2.weekNeed <= i2.capTotal * 1.05) { rec = v; break; }
+        }
+      }
+      const recHtml = rec ? `<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="onbSet" data-k="weekday" data-v="${rec}" id="onbRec">Auf ${rec} Min. pro Werktag erhöhen</button></div>`
+        : (recTried || info.weekNeed > info.capTotal * 1.05) ? `<p style="margin:8px 0 0">Auch mit mehr Zeit unter der Woche bleibt es knapp. Plane wenn möglich mehr Zeit am Samstag ein.</p>` : '';
+      const warn = info.over.length ? `<div class="banner" style="margin-top:18px">${I('info')}<div>${overText} Was an einem Tag nicht passt, steht dort unter „Wenn Zeit bleibt“. Du kannst mehr Zeit einplanen, oder es so lassen und an vollen Tagen die 5-Minuten-Versionen nutzen.${recHtml}</div></div>` : '';
       const down = info.downgraded.length ? `<p class="note" style="margin-top:12px">Damit es besser passt, finden diese Aufgaben seltener statt: ${esc([...new Set(info.downgraded)].join(', '))}.</p>` : '';
       return {
         eyebrow: 'Fertig', q: `Dein Plan${a.name ? ', <em>' + esc(a.name) + '</em>' : ''}`,
@@ -2517,7 +2725,7 @@ function viewOnboarding() {
 function finishOnboarding(newState, msg) {
   state = newState; ui.onb = null; ui.onbImport = false; onbClear();
   ui.chat = []; ui.calDay = null; ui.calMonth = null;
-  rollDaily(); save(); applyTheme();
+  rollDaily(); save(); applyTheme(); requestPersist();
   document.body.classList.remove('onb');
   if (location.hash !== '#/heute') location.hash = '#/heute'; else render();
   render();
@@ -2583,7 +2791,7 @@ function render() {
   if (ui.onb) {
     document.body.classList.add('onb');
     const key = 'onb/' + ui.onb.step; const same = key === ui.lastRoute; const y = window.scrollY;
-    let html; try { html = viewOnboarding(); } catch (e) { console.error(e); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', esc(e.message))}</div>`; }
+    let html; try { html = viewOnboarding(); } catch (e) { console.error(e); if (window.__aohNote) window.__aohNote(e.message, 'onboarding ' + key); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', esc(e.message))}<div class="row-actions" style="justify-content:center;margin-top:18px"><button class="btn btn-soft" data-a="feedback">${I('message', 'i-sm')}Fehler melden</button></div></div>`; }
     $('#main').innerHTML = html;
     if (same) { const v = $('#main .view'); if (v) v.style.animation = 'none'; window.scrollTo({ top: y, behavior: 'instant' }); } else window.scrollTo({ top: 0, behavior: 'instant' });
     ui.lastRoute = key; document.title = 'Einrichtung · The Art of Home';
@@ -2598,7 +2806,7 @@ function render() {
   const views = { heute: viewToday, kalender: viewCalendar, raeume: () => viewRooms(r.sub), haushalt: () => viewHousehold(r.sub), aufgaben: viewTasks, einblicke: viewInsights, assistent: viewAssistant, einstellungen: viewSettings, mehr: viewMore };
   let html;
   try { html = views[r.page](); }
-  catch (e) { console.error(e); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', 'Diese Ansicht konnte nicht geladen werden. Ein Backup findest du in den Einstellungen.')}<p class="note" style="text-align:center">${esc(e.message)}</p></div>`; }
+  catch (e) { console.error(e); if (window.__aohNote) window.__aohNote(e.message, 'render ' + key + ' | ' + String(e.stack || '').split('\n').slice(0, 2).join(' | ')); html = `<div class="view">${emptyState('info', 'Etwas ist schiefgelaufen', 'Diese Ansicht konnte nicht geladen werden. Deine Daten sind noch da, ein Backup findest du in den Einstellungen.')}<p class="note" style="text-align:center">${esc(e.message)}</p><div class="row-actions" style="justify-content:center;margin-top:18px"><button class="btn btn-soft" data-a="feedback">${I('message', 'i-sm')}Fehler melden</button></div></div>`; }
   const main = $('#main'); main.innerHTML = html;
   if (same) { const v = main.querySelector('.view'); if (v) v.style.animation = 'none'; window.scrollTo({ top: y, behavior: 'instant' }); }
   else { window.scrollTo({ top: 0, behavior: 'instant' }); if (ui.lastRoute) main.focus({ preventScroll: true }); }
@@ -2649,17 +2857,17 @@ document.addEventListener('click', e => {
   if (el.tagName === 'A' && el.getAttribute('href')) return;
   const fn = actions[el.dataset.a]; if (!fn) return;
   e.preventDefault();
-  try { fn(el, e); } catch (err) { console.error(err); toast('Das hat nicht geklappt. Bitte noch einmal versuchen.'); }
+  try { const r = fn(el, e); if (r && r.catch) r.catch(err => reportErr(err, 'Das hat nicht geklappt.')); } catch (err) { reportErr(err, 'Das hat nicht geklappt. Bitte noch einmal versuchen.'); }
 });
 document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-f]'); if (!f) return;
   e.preventDefault();
-  try { const r = forms[f.dataset.f]?.(f); if (r && r.catch) r.catch(err => { console.error(err); toast('Speichern fehlgeschlagen.'); }); }
-  catch (err) { console.error(err); toast('Speichern fehlgeschlagen.'); }
+  try { const r = forms[f.dataset.f]?.(f); if (r && r.catch) r.catch(err => reportErr(err, 'Speichern fehlgeschlagen.')); }
+  catch (err) { reportErr(err, 'Speichern fehlgeschlagen.'); }
 });
 document.addEventListener('change', e => {
   const el = e.target.closest('[data-ch]');
-  if (el) { try { changes[el.dataset.ch]?.(el); } catch (err) { console.error(err); toast('Das hat nicht geklappt.'); } }
+  if (el) { try { changes[el.dataset.ch]?.(el); } catch (err) { reportErr(err, 'Das hat nicht geklappt.'); } }
   if (e.target.name === 'priority' && e.target.closest('#sheet')) syncPrio();
 });
 document.addEventListener('input', e => {
@@ -2689,13 +2897,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) tick
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!state || state.settings.theme === 'auto') applyTheme(); }); } catch (_) { /* ältere Browser */ }
 
 /* ---------- Start ---------- */
-state = load();
-if (!state) startOnboarding(false);
-applyTheme();
-if (state) { rollDaily(); save(); }
-render();
-setInterval(tick, 30000);
-setTimeout(checkReminder, 1500);
+try {
+  state = load();
+  if (!state) startOnboarding(false);
+  applyTheme();
+  if (state) { rollDaily(); save(); requestPersist(); }
+  render();
+  setInterval(tick, 30000);
+  setTimeout(checkReminder, 1500);
+  window.__aohReady = true;
+} catch (err) { console.error(err); if (window.__aohFatal) window.__aohFatal(err); }
 /* Offline-Unterstützung und Updates */
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   const hadController = !!navigator.serviceWorker.controller;

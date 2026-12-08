@@ -20,7 +20,9 @@ Die App ist online unter **https://marlonberger.github.io/the-art-of-home/** (Gi
    - Android (Chrome): Menü → „App installieren“.
 2. Die App startet dann im Vollbild wie eine eigene App und funktioniert auch offline.
 
-Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup kopieren und auf dem anderen Gerät einfügen.
+Auf dem iPhone am besten **zuerst** zum Home-Bildschirm hinzufügen und dann dort einrichten: Die App auf dem Home-Bildschirm hat einen eigenen Speicher, getrennt von Safari. Die App weist beim ersten Öffnen im Browser darauf hin.
+
+Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup sichern (als Datei oder Text) und auf dem anderen Gerät laden. Nach 14 Tagen ohne Sicherung erinnert die App daran.
 
 ## Dateien
 
@@ -36,3 +38,6 @@ Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup
 - Die Schriften (Cormorant Garamond, Inter, beide unter SIL Open Font License) sind direkt in `index.html` eingebettet. Die App lädt nichts von fremden Servern.
 - Der Assistent ist regelbasiert, keine KI. Er rechnet nur mit den Daten in der App.
 - Browser-Benachrichtigungen kommen nur, solange die App geöffnet ist oder im Hintergrund läuft.
+- **Feedback:** Unter Mehr bzw. Einstellungen → „Feedback geben“. Die Nachricht geht über das Teilen-Menü raus, auf Wunsch mit technischen Infos (Version, Gerät, letzte Fehler, keine Haushaltsdaten).
+- **Fehler:** Stürzt die App ab, erscheint statt einer leeren Seite eine Notfall-Seite mit „Neu laden“, „Fehlerbericht senden“ und „Daten sichern“.
+- **Neue Version veröffentlichen:** `APP_VERSION` in `index.html` und `CACHE` in `sw.js` gemeinsam erhöhen.
