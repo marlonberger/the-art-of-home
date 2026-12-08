@@ -551,7 +551,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '11'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '12'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -2681,13 +2681,13 @@ const HOTSPOT_DEFS = [
   ['laundrypile', 'Saubere Wäsche, die liegen bleibt', 'Direkt nach dem Trocknen wegräumen.']
 ];
 const EXTRA_DEFS = [['dog', 'Hund'], ['cat', 'Katze'], ['plants', 'Zimmerpflanzen'], ['allergy', 'Allergien', 'Zum Beispiel Hausstaub oder Pollen'], ['kids', 'Kinder im Haushalt']];
-const ONB_STEPS = ['welcome', 'name', 'home', 'rooms', 'time', 'style', 'equipment', 'robot', 'routines', 'extras', 'hotspots', 'supplies', 'summary'];
+const ONB_STEPS = ['welcome', 'name', 'home', 'rooms', 'time', 'style', 'equipment', 'robot', 'routines', 'rhythm', 'extras', 'hotspots', 'supplies', 'summary'];
 
 function onbDefaults() {
   return {
     name: '', household: '1', floors: '1', rooms: { kueche: 1, bad: 1, schlaf: 1, wohn: 1, flur: 1 }, custom: [],
     weekday: '30', saturday: '60', sunday: 'reset', style: 'spread', tidiness: 'ok',
-    equipment: ['washer', 'vacuum'], robots: 1, laundry: 'asneeded', laundryDay: '3', bedding: '2', shopDay: '6', trashDay: '',
+    equipment: ['washer', 'vacuum'], robots: 1, laundry: 'asneeded', laundryDay: '3', bedding: '2', shopDay: '6', trashDay: '', winFreq: 'monthly', mopFreq: 'biweekly', fridgeFreq: 'quarterly', ovenFreq: 'quarterly', deepFreq: 'halfyear',
     extras: [], hotspots: [], missing: [],
     robotAuto: 'auto', robotDays: ['1', '3', '5'], robotStation: 'no', robotMop: 'none', robotSelfMop: 'normal', robotSelfVac: 'corners', robotPrep: 'yes', robotRooms: {}
   };
@@ -2800,9 +2800,13 @@ function buildPlan(a) {
     if (ex.has('allergy') || ex.has('dog') || ex.has('cat') || big) Wk('Staubsaugen, zweite Runde', null, vacMin, 'Nur die Laufwege.', { apps: A('vacuum', 'handheld'), prio: 1 });
   }
   const robotMops = robots && a.robotMop && a.robotMop !== 'none';
-  if (!robotMops) Wk('Böden wischen', null, 15 + 5 * (floors - 1), 'Nur Küche und Bad.', { products: ['Wischmopp', 'Allzweckreiniger'], interval: 2, prio: 1 });
+  const choose = (v, allowed, dflt) => allowed.includes(v) ? v : dflt;
+  const mopFreq = choose(a.mopFreq, ['weekly', 'biweekly', 'monthly'], 'biweekly');
+  if (!robotMops) Wk('Böden wischen', null, 15 + 5 * (floors - 1), 'Nur Küche und Bad.', { products: ['Wischmopp', 'Allzweckreiniger'], interval: { weekly: 1, biweekly: 2, monthly: 4 }[mopFreq], prio: 1, keep: true });
+  const winFreq = choose(a.winFreq, ['biweekly', 'monthly', 'quarterly', 'halfyear'], 'monthly');
+  if (winFreq === 'biweekly') Wk('Fenster putzen', null, 15 + 10 * floors, 'Ein Fenster, das du am meisten siehst.', { products: ['Glasreiniger', 'Mikrofasertücher'], interval: 2, keep: true });
   for (const k of ['wohn', 'schlaf', 'buero', 'ess', 'kinder']) for (const id of (rid[k] || [])) Wk(`${rname(id)}: Oberflächen abstauben`, id, 10, 'Nur die sichtbarste Fläche.', { prio: 1, interval: ex.has('allergy') ? 1 : 2, products: ['Mikrofasertücher'] });
-  if (has('schlaf')) Wk('Bettwäsche wechseln', R('schlaf'), 10, 'Nur den Kopfkissenbezug.', { interval: ex.has('allergy') ? 1 : clamp(Number(a.bedding) || 2, 1, 4), keep: ex.has('allergy') });
+  if (has('schlaf')) Wk('Bettwäsche wechseln', R('schlaf'), 10, 'Nur den Kopfkissenbezug.', { interval: ex.has('allergy') ? 1 : clamp(Number(a.bedding) || 2, 1, 4), keep: true });
   if (has('bad')) Wk('Handtücher wechseln', R('bad'), 2, 'Nur das Handtuch am Waschbecken.');
   if (eq.has('washer') && a.laundry === 'fixed') {
     const ld = Number(a.laundryDay);
@@ -2826,7 +2830,8 @@ function buildPlan(a) {
   // Seltener
   const L = [];
   const Lo = (type, title, room, minutes, min, extra = {}) => L.push({ type, title, room, minutes, min, prio: 2, ...extra });
-  Lo('monthly', 'Fenster putzen', null, 15 + 10 * floors, 'Ein Fenster, das du am meisten siehst.', { products: ['Glasreiniger', 'Mikrofasertücher'] });
+  const SEASON_MONTHS = { halfyear: [3, 9], yearly: [3] };
+  if (winFreq !== 'biweekly') Lo(winFreq, 'Fenster putzen', null, 15 + 10 * floors, 'Ein Fenster, das du am meisten siehst.', { products: ['Glasreiniger', 'Mikrofasertücher'], months: SEASON_MONTHS[winFreq] });
   if (eq.has('kettle')) Lo('monthly', 'Wasserkocher entkalken', R('kueche'), 10, 'Mit Essig- oder Zitronenwasser aufkochen.', { apps: A('kettle'), products: ['Entkalker'] });
   if (eq.has('coffee')) Lo('monthly', 'Kaffeemaschine entkalken und reinigen', R('kueche'), 15, 'Nur die Brühgruppe ausspülen.', { apps: A('coffee'), products: ['Entkalker'] });
   if (eq.has('dishwasher')) Lo('monthly', 'Geschirrspüler reinigen', R('kueche'), 10, 'Nur das Sieb ausspülen.', { apps: A('dishwasher') });
@@ -2839,18 +2844,20 @@ function buildPlan(a) {
   if (a.tidiness !== 'tidy' || hot.size) Lo('monthly', 'Eine Schublade oder ein Regal ausmisten', R('buero') || R('schlaf'), 15, 'Fünf Dinge aussortieren.');
   if (ex.has('cat')) Lo('monthly', 'Katzenklo komplett reinigen', null, 15, 'Streu komplett wechseln.');
   if (ex.has('allergy') && has('schlaf')) Lo('monthly', 'Matratze und Polster absaugen', R('schlaf'), 20, 'Nur die Matratze.');
-  if (has('kueche')) Lo('quarterly', 'Kühlschrank gründlich reinigen', R('kueche'), 30, 'Ein Fach ausräumen und auswischen.', { apps: A('fridge'), products: ['Allzweckreiniger'] });
+  if (has('kueche')) Lo(choose(a.fridgeFreq, ['monthly', 'quarterly', 'halfyear'], 'quarterly'), 'Kühlschrank gründlich reinigen', R('kueche'), 30, 'Ein Fach ausräumen und auswischen.', { apps: A('fridge'), products: ['Allzweckreiniger'], months: [1, 7] });
   if (has('schlaf')) {
     if (!ex.has('allergy')) Lo('quarterly', 'Matratze absaugen und wenden', R('schlaf'), 20, 'Nur wenden.');
     Lo('quarterly', 'Kleiderschrank durchsehen', R('schlaf'), 30, 'Ein Fach durchsehen. Aussortiertes kommt unter Ordnung.');
   }
   if (eq.has('hood')) Lo('quarterly', 'Filter der Dunstabzugshaube reinigen', R('kueche'), 15, 'Filter in den Geschirrspüler legen.', { apps: A('hood') });
-  if (eq.has('oven')) Lo('quarterly', 'Backofen reinigen', R('kueche'), 25, 'Nur das Blech einweichen.', { apps: A('oven') });
+  if (eq.has('oven')) Lo(choose(a.ovenFreq, ['monthly', 'quarterly', 'halfyear'], 'quarterly'), 'Backofen reinigen', R('kueche'), 25, 'Nur das Blech einweichen.', { apps: A('oven'), months: [4, 10] });
   if (eq.has('iron')) Lo('quarterly', 'Bügeleisen entkalken', R('wasch'), 5, 'Wassertank ausspülen.', { apps: A('iron') });
   if (eq.has('vacuum')) Lo('quarterly', 'Staubsauger: Beutel und Filter prüfen', null, 5, 'Nur den Beutel prüfen.', { apps: A('vacuum') });
   if (has('schlaf')) Lo('halfyear', 'Kleidertausch Sommer/Winter', R('schlaf'), 45, 'Nur die Jacken tauschen.', { months: [3, 9], notes: 'April: Sommersachen nach vorn. Oktober: Wintersachen nach vorn.' });
-  if (floors === 1) Lo('halfyear', 'Grundreinigung', null, 90, 'Einen Raum gründlich.', { months: [2, 8], products: ['Allzweckreiniger', 'Mikrofasertücher', 'Wischmopp'] });
-  else for (let f = 1; f <= floors; f++) Lo('halfyear', `Grundreinigung Ebene ${f}`, null, 60, 'Einen Raum gründlich.', { months: [2, 8], products: ['Allzweckreiniger', 'Mikrofasertücher', 'Wischmopp'] });
+  const deepFreq = choose(a.deepFreq, ['quarterly', 'halfyear', 'yearly'], 'halfyear');
+  const deepMonths = deepFreq === 'yearly' ? [2] : [2, 8];
+  if (floors === 1) Lo(deepFreq, 'Grundreinigung', null, 90, 'Einen Raum gründlich.', { months: deepMonths, products: ['Allzweckreiniger', 'Mikrofasertücher', 'Wischmopp'] });
+  else for (let f = 1; f <= floors; f++) Lo(deepFreq, `Grundreinigung Ebene ${f}`, null, 60, 'Einen Raum gründlich.', { months: deepMonths, products: ['Allzweckreiniger', 'Mikrofasertücher', 'Wischmopp'] });
   if (eq.has('freezer')) Lo('halfyear', 'Gefrierfach abtauen', R('kueche'), 30, 'Nur das Eis abkratzen.', { months: [1, 7], apps: A('freezer') });
   if (s.appliances.length > 1) Lo('yearly', 'Filter aller Geräte prüfen', null, 20, 'Nur die Liste durchgehen und notieren, was fehlt.', { months: [0], apps: s.appliances.map(x => x.id) });
   Lo('yearly', 'Heizkörper abstauben', null, 20, 'Nur im Wohnzimmer.', { months: [9] });
@@ -2880,7 +2887,7 @@ function buildPlan(a) {
   let demand = Object.values(load).reduce((x, v) => x + v, 0) + flex.reduce((x, t) => x + eff(t), 0) + rare;
   const downgraded = [];
   for (let g = 0; g < 30 && demand > capTotal; g++) {
-    const c = flex.filter(t => t.prio === 1 && t.interval < 4).sort((x, y) => eff(y) - eff(x))[0];
+    const c = flex.filter(t => t.prio === 1 && t.interval < 4 && !t.keep).sort((x, y) => eff(y) - eff(x))[0];
     if (!c) break;
     demand -= eff(c); c.interval *= 2; demand += eff(c); downgraded.push(c.title);
   }
@@ -3067,11 +3074,24 @@ function onbStepHtml(id) {
             ${Array.from({ length: n }, (_, k) => `${pl ? `<p class="onb-list" style="margin:14px 0 8px"><strong>Saugroboter ${k + 1}</strong></p>` : ''}${roomPick(k + 1)}`).join('')}</div>`
       };
     }
+    case 'rhythm': {
+      const robotMops = a.equipment.includes('robot') && a.robotMop && a.robotMop !== 'none';
+      const grp = (title, k, opts, first) => `<div class="onb-group"${first ? ' style="margin-top:0"' : ''}><h3>${title}</h3><div class="chips">${opts.map(([v, l]) => { const on = String(a[k]) === v; return `<button class="chip ${on ? 'on' : ''}" data-a="onbSet" data-k="${k}" data-v="${v}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>`;
+      return {
+        q: 'Wie oft soll das sein?', sub: 'Bei diesen Aufgaben hat jeder seinen eigenen Rhythmus. Vorausgewählt ist, was für die meisten passt. Alles andere kannst du später unter Aufgaben ändern.',
+        body: grp('Fenster putzen', 'winFreq', [['biweekly', 'Alle zwei Wochen'], ['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']], true)
+          + (robotMops ? '' : grp('Böden wischen', 'mopFreq', [['weekly', 'Jede Woche'], ['biweekly', 'Alle zwei Wochen'], ['monthly', 'Alle vier Wochen']]))
+          + (Number(a.rooms.schlaf) ? grp('Bettwäsche wechseln', 'bedding', [['1', 'Jede Woche'], ['2', 'Alle zwei Wochen'], ['4', 'Alle vier Wochen']]) : '')
+          + (Number(a.rooms.kueche) ? grp('Kühlschrank gründlich reinigen', 'fridgeFreq', [['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']]) : '')
+          + (a.equipment.includes('oven') ? grp('Backofen reinigen', 'ovenFreq', [['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']]) : '')
+          + grp('Grundreinigung', 'deepFreq', [['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich'], ['yearly', 'Einmal im Jahr']])
+          + (a.extras.includes('allergy') && Number(a.rooms.schlaf) ? '<p class="note" style="margin-top:14px">Wegen der Allergie plant die App die Bettwäsche trotzdem wöchentlich.</p>' : '')
+      };
+    }
     case 'routines': return {
       q: 'Ein paar Gewohnheiten', sub: 'Feste Tage machen den Plan ruhiger. Wenn es keinen festen Tag gibt, ist das auch in Ordnung.',
       body: `${a.equipment.includes('washer') ? `<div class="onb-group" style="margin-top:0"><h3>Wäsche</h3><div class="opts two">${onbOpt('laundry', 'fixed', 'Fester Waschtag')}${onbOpt('laundry', 'asneeded', 'Wenn die Kleidung ausgeht')}</div>
           ${a.laundry === 'fixed' ? `<div style="margin-top:12px">${onbDays('laundryDay', '', !(a.sunday !== 'normal'))}</div>` : ''}</div>` : ''}
-        ${Number(a.rooms.schlaf) ? `<div class="onb-group"><h3>Bettwäsche wechseln</h3><div class="opts">${onbOpt('bedding', '1', 'Jede Woche')}${onbOpt('bedding', '2', 'Alle zwei Wochen')}${onbOpt('bedding', '4', 'Alle vier Wochen')}</div></div>` : ''}
         <div class="onb-group"><h3>Wocheneinkauf</h3>${onbDays('shopDay', 'Kein fester Tag', false)}</div>
         <div class="onb-group"><h3>Wann wird der Müll abgeholt?</h3>${onbDays('trashDay', 'Ich bringe ihn raus, wenn er voll ist', true)}</div>`
     };
