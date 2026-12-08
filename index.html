@@ -168,6 +168,20 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+.routine{list-style:none;margin:0;padding:6px 6px 6px 4px}
+.r-item{display:flex;align-items:center;gap:4px;min-height:46px;padding:0 10px 0 0}
+.r-item + .r-item{border-top:1px solid color-mix(in srgb,var(--text) 6%,transparent)}
+.r-check{position:relative;width:44px;height:44px;display:grid;place-items:center;flex:none}
+.r-check::before{content:"";position:absolute;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.3px var(--taupe);transition:background .3s var(--ease),box-shadow .3s var(--ease)}
+.r-check:hover::before{box-shadow:inset 0 0 0 1.3px var(--sage);background:var(--sage-soft)}
+.r-check svg{position:relative;width:13px;height:13px;fill:none;stroke:var(--bg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .3s var(--ease) .05s}
+.r-item.ticking .r-check::before,.r-item.is-done .r-check::before{background:var(--sage);box-shadow:inset 0 0 0 1.3px var(--sage)}
+.r-item.ticking .r-check svg,.r-item.is-done .r-check svg{stroke-dashoffset:0}
+.r-title{flex:1;min-width:0;font-size:14.5px;line-height:1.35;padding:10px 4px;cursor:pointer}
+.r-item.is-done .r-title,.r-item.ticking .r-title{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--stone);cursor:default}
+.r-min{font-size:12px;color:var(--text-3);white-space:nowrap}
+.room-chip{text-decoration:none;color:var(--text)}
+.room-chip .status-dot{width:7px;height:7px}
 .robot-line{display:flex;gap:9px;align-items:flex-start;color:var(--text-2);font-size:13.5px;line-height:1.5;margin:10px 0 0}
 .robot-line .i{color:var(--sage);margin-top:2px;flex:none}
 .robot-box{padding:18px 18px 16px;margin-top:18px}
@@ -237,9 +251,9 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .today-grid{display:grid;gap:0}
 @media (min-width:1180px){.today-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px}.today-grid > div > .section:first-child{margin-top:0}}
 .page-head + .section, .page-head + .today-grid > div:first-child > .section:first-child{margin-top:0}
-.row.day-row{flex-wrap:wrap;row-gap:4px}
-.day-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
-@media (max-width:600px){.row.day-row .row-main{flex-basis:100%}.hide-sm{display:none}}
+.row.day-row{flex-wrap:nowrap}
+.day-actions{display:flex;align-items:center;gap:0;margin-left:auto;flex:none}
+@media (max-width:600px){.hide-sm{display:none}}
 .cal-head{flex-wrap:wrap}.cal-head .display{font-size:clamp(30px,8.6vw,58px);white-space:nowrap}
 .cal-head .row-actions{flex-wrap:nowrap}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
@@ -291,6 +305,10 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 
 /* ---------- Rooms */
 .level-title{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--text-3);margin:34px 0 4px}
+.task-group summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;min-height:36px;margin:22px 0 2px}
+.task-group summary::-webkit-details-marker{display:none}
+.task-group summary .chev{transition:transform .2s var(--ease)}
+.task-group[open] summary .chev{transform:rotate(90deg)}
 .room-row .row-title{font-family:var(--serif);font-size:21px}
 .status-dot{width:7px;height:7px;border-radius:50%;flex:none}
 .checklist .row{min-height:52px;padding:6px 4px}
@@ -300,11 +318,18 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .kv dd{margin:0}
 
 /* ---------- Household */
-.subnav{margin:0 0 34px}
+.subnav{margin:0 0 34px;overflow:visible}
+.subnav a{flex:1 1 0;min-width:0;padding:0 4px;font-size:13px;white-space:nowrap}
 .fabric{display:grid;gap:2px}
 .fabric-row{padding:16px 0}
 .fabric-row + .fabric-row{box-shadow:0 -1px 0 color-mix(in srgb,var(--text) 6%,transparent)}
-.fabric-row h4{font-family:var(--serif);font-weight:500;font-size:19px;margin:0 0 8px}
+.fabric-row h4{font-family:var(--serif);font-weight:500;font-size:19px;margin:0;flex:1}
+.fabric-row summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;min-height:30px}
+.fabric-row summary::-webkit-details-marker{display:none}
+.fabric-temp{font-size:12.5px;color:var(--text-2)}
+.fabric-row .chev{color:var(--text-3);transition:transform .2s var(--ease)}
+.fabric-row[open] .chev{transform:rotate(90deg)}
+.fabric-row[open] summary{margin-bottom:10px}
 .fabric-specs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12.5px}
 .fabric-specs div span{display:block;color:var(--text-3);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:2px}
 .load{margin-bottom:10px}
@@ -508,7 +533,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '8'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '9'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -685,7 +710,7 @@ let storageOK = true;
 let loadNotice = '';
 const ui = {
   calMonth: null, calDay: null, insightsRange: 30, taskFilter: 'all', taskRoom: '', taskSearch: '',
-  groceryTab: 'list', orgFilter: 'open', chat: [], currentDay: today(), lastRoute: ''
+  groceryTab: 'list', orgFilter: 'open', chat: [], currentDay: today(), lastRoute: '', taskGroups: {}
 };
 
 function defaults() {
@@ -967,6 +992,12 @@ function firstDue(recur, from, sunFree) {
   if (sunFree && dow(d) === 0) d = addDays(d, 1);
   return d;
 }
+function robotGroupName(names) {
+  if (names.length === 1) return names[0];
+  const m = names.map(n => n.match(/^(.*\S)\s+(\d+)$/));
+  if (m.every(Boolean) && m.every(x => x[1] === m[0][1])) return `${m[0][1]} ${m.map(x => x[2]).join(' + ')}`;
+  return names.join(' + ');
+}
 function robotSpecs(s, opt = {}) {
   const st = s.settings; const robots = s.appliances.filter(isRobot); const sunFree = st.sundayFree;
   const vacuums = s.appliances.filter(a => !isRobot(a) && /sauger/i.test(a.name));
@@ -991,14 +1022,21 @@ function robotSpecs(s, opt = {}) {
       const rec = daysRecur(r.days, sunFree);
       if (rec) S(`robot:${a.id}:start`, { title: `${n}: ${[...steps, 'starten'].join(', ')}`, minutes: mins + 1, minVersion: 'Nur den Hauptraum freiräumen und starten.', recur: rec, applianceIds: apps, notes: areaNote });
     }
-    S(`robot:${a.id}:brush`, { title: `${n}: Bürsten und Räder von Haaren befreien`, minutes: 5, minVersion: 'Nur die Hauptbürste.', recur: { type: 'weekly', weekday: maintDay, interval: pets ? 1 : 2 }, applianceIds: apps, prio: 1 });
+  });
+  // Wartung: Roboter mit gleicher Ausstattung teilen sich eine Aufgabe („Saugroboter 1 + 2“)
+  const groups = [];
+  for (const a of robots) { const sig = `${a.robot.station}|${a.robot.mop}`; let g = groups.find(x => x.sig === sig); if (!g) groups.push(g = { sig, list: [] }); g.list.push(a); }
+  groups.forEach((g, i) => {
+    const r = g.list[0].robot; const c = g.list.length; const apps = g.list.map(a => a.id); const id = apps.join('+');
+    const n = robotGroupName(g.list.map(a => a.name));
+    S(`robot:${id}:brush`, { title: `${n}: Bürsten und Räder von Haaren befreien`, minutes: 5 * c, minVersion: 'Nur die Hauptbürste.', recur: { type: 'weekly', weekday: maintDay, interval: pets ? 1 : 2 }, applianceIds: apps, prio: 1 });
     if (r.mop === 'station') {
-      S(`robot:${a.id}:water`, { title: `${n}: Frischwasser auffüllen, Schmutzwasser leeren`, minutes: 3, minVersion: 'Nur das Schmutzwasser leeren.', recur: { type: 'weekly', weekday: maintDay, interval: 1 }, applianceIds: apps });
-      S(`robot:${a.id}:stationclean`, { title: `${n}: Station und Wischpads gründlich reinigen`, minutes: 10, minVersion: 'Nur die Wanne der Station auswischen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i + 2) }, applianceIds: apps });
+      S(`robot:${id}:water`, { title: `${n}: Frischwasser auffüllen, Schmutzwasser leeren`, minutes: 3 * c, minVersion: 'Nur das Schmutzwasser leeren.', recur: { type: 'weekly', weekday: maintDay, interval: 1 }, applianceIds: apps });
+      S(`robot:${id}:stationclean`, { title: `${n}: Station und Wischpads gründlich reinigen`, minutes: 10 * c, minVersion: 'Nur die Wanne der Station auswischen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i + 2) }, applianceIds: apps });
     }
-    S(`robot:${a.id}:filter`, { title: `${n}: Filter ausklopfen und Sensoren abwischen`, minutes: 5, minVersion: 'Nur den Filter ausklopfen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i) }, applianceIds: apps });
-    if (r.station) S(`robot:${a.id}:bag`, { title: `${n}: Beutel der Absaugstation prüfen`, minutes: 3, minVersion: 'Nur nachsehen, wie voll er ist.', recur: { type: 'monthly', interval: 2, weekday: maintDay, nth: nth(i + 1) }, applianceIds: apps, products: ['Staubbeutel für Absaugstation'], notes: 'Ist er voll, wechseln. Ein Ersatzbeutel sollte im Haus sein.' });
-    S(`robot:${a.id}:parts`, { title: `${n}: Filter und Seitenbürste tauschen`, minutes: 10, minVersion: 'Nur den Filter tauschen.', recur: { type: 'quarterly', interval: 1, weekday: maintDay, nth: nth(i + 3) }, applianceIds: apps, products: ['Ersatzfilter für Saugroboter', 'Seitenbürsten für Saugroboter'], notes: 'Die Hauptbürste etwa alle 6 bis 12 Monate tauschen.' });
+    S(`robot:${id}:filter`, { title: `${n}: Filter ausklopfen und Sensoren abwischen`, minutes: 5 * c, minVersion: 'Nur den Filter ausklopfen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i) }, applianceIds: apps });
+    if (r.station) S(`robot:${id}:bag`, { title: `${n}: Beutel der Absaugstation prüfen`, minutes: 3 * c, minVersion: 'Nur nachsehen, wie voll er ist.', recur: { type: 'monthly', interval: 2, weekday: maintDay, nth: nth(i + 1) }, applianceIds: apps, products: ['Staubbeutel für Absaugstation'], notes: 'Ist er voll, wechseln. Ein Ersatzbeutel sollte im Haus sein.' });
+    S(`robot:${id}:parts`, { title: `${n}: Filter und Seitenbürste tauschen`, minutes: 10 * c, minVersion: 'Nur den Filter tauschen.', recur: { type: 'quarterly', interval: 1, weekday: maintDay, nth: nth(i + 3) }, applianceIds: apps, products: ['Ersatzfilter für Saugroboter', 'Seitenbürsten für Saugroboter'], notes: 'Die Hauptbürste etwa alle 6 bis 12 Monate tauschen.' });
   });
   if (robots.length) {
     inv.push(['Ersatzfilter für Saugroboter', 'Ersatzteile', 'Stück'], ['Seitenbürsten für Saugroboter', 'Ersatzteile', 'Stück']);
@@ -1100,7 +1138,7 @@ function reminders() {
   const T = today(); const out = [];
   const overdue = state.tasks.filter(t => isOpen(t) && t.due < T && t.recur.type !== 'daily');
   if (overdue.length) out.push({ icon: 'later', text: `${plural(overdue.length, 'Aufgabe ist', 'Aufgaben sind')} überfällig und wurden in heute übernommen.`, href: '#/heute' });
-  for (const t of state.tasks.filter(t => isOpen(t) && /^robot:.*:(parts|bag)$/.test(t.gen || '') && t.due >= T && diffDays(T, t.due) <= 7)) out.push({ icon: 'robot', text: `${t.title}: ${fmtRel(t.due)}. Ersatz im Haus? Im Aufgabenmenü kommt er auf die Einkaufsliste.`, href: '#/haushalt/geraete' });
+  for (const t of state.tasks.filter(t => isOpen(t) && /^robot:.*:(parts|bag)$/.test(t.gen || '') && t.due >= T && diffDays(T, t.due) <= 7)) out.push({ icon: 'robot', text: `${fmtRel(t.due).replace(/^./, c => c.toUpperCase())}: ${t.title}. Ersatz im Haus?`, href: '#/haushalt/geraete' });
   const low = lowStock();
   if (low.length) out.push({ icon: 'basket', text: `${plural(low.length, 'Vorrat', 'Vorräte')} unter Mindestbestand: ${low.slice(0, 3).map(i => i.name).join(', ')}${low.length > 3 ? ' …' : ''}`, href: '#/haushalt/vorraete' });
   const exp = expiringFood(2);
@@ -1204,6 +1242,7 @@ function emptyState(icon, title, text) {
   return `<div class="empty">${I(icon)}<div class="serif">${esc(title)}</div><p>${text}</p></div>`;
 }
 
+const doneOtherCount = (p, isDaily) => p.doneToday.filter(l => { const t = taskById(l.taskId); return !t || !isDaily(t); }).length;
 function taskRow(t, opt = {}) {
   const { min = false, od = 0, suggested = false, showDue = false, quiet = false } = opt;
   const m = effMinutes(t, min);
@@ -1251,17 +1290,29 @@ function viewToday() {
   else if (!p.focus.length) lede = 'Heute ist nichts fällig. Genieß den Raum.';
   else lede = `${fmtMin(p.focusMin)} im Fokus, dein Rahmen heute: ${dot(fmtMin(p.budget))}${doneCount ? ` ${doneCount} von ${totalCount} erledigt.` : ''}`;
 
-  const focusList = p.focus.length
-    ? `<ul class="tasks card" id="focusList">${p.focus.map(x => taskRow(x.t, x)).join('')}</ul>`
-    : `<div class="card">${emptyState('leaf', p.doneToday.length ? 'Fertig für heute.' : 'Nichts im Fokus.', p.doneToday.length ? 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.' : (p.sundayRest ? 'Genieß deinen Sonntag.' : 'Heute steht nichts an. Neue Aufgaben legst du unter Aufgaben an.'))}</div>`;
+  // Tägliche Handgriffe als kompakte Routine, der Fokus zeigt nur die echten Aufgaben
+  const isDaily = t => t.recur.type === 'daily';
+  const rOpen = [...p.focus, ...p.extra].filter(x => isDaily(x.t));
+  const rDone = p.doneToday.filter(l => { const t = taskById(l.taskId); return t && isDaily(t); });
+  const rMin = rOpen.reduce((a, x) => a + effMinutes(x.t, x.min), 0) + rDone.reduce((a, l) => a + l.minutes, 0);
+  const routine = (rOpen.length || rDone.length) ? `<section class="section routine-sec"><div class="section-head"><h2 class="h2">Tägliche Routine</h2><span class="count">${rDone.length} von ${rOpen.length + rDone.length} · ${fmtMin(rMin)}</span></div>
+    <ul class="routine card" id="routineList">${rOpen.map(x => `<li class="r-item" data-id="${x.t.id}"><button class="r-check" data-a="routineDone" data-id="${x.t.id}" data-mode="${x.min ? 'min' : 'full'}" aria-label="${esc(x.t.title)} erledigen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title" data-a="taskMenu" data-id="${x.t.id}" role="button" tabindex="0">${esc(x.t.title)}</span><span class="r-min">${fmtMin(effMinutes(x.t, x.min))}</span></li>`).join('')}${rDone.map(l => `<li class="r-item is-done"><button class="r-check" data-a="undoLog" data-id="${l.id}" aria-label="${esc(l.title)}: rückgängig machen"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></button><span class="r-title">${esc(l.title)}</span><span class="r-min">${fmtMin(l.minutes)}</span></li>`).join('')}</ul></section>` : '';
+  const focusItems = p.focus.filter(x => !isDaily(x.t));
+  const focusList = focusItems.length
+    ? `<ul class="tasks card" id="focusList">${focusItems.map(x => taskRow(x.t, x)).join('')}</ul>`
+    : `<div class="card">${doneOtherCount(p, isDaily) ? emptyState('leaf', 'Fertig für heute.', 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.')
+      : rOpen.length || rDone.length ? emptyState('leaf', 'Nur die Routine.', 'Außer den täglichen Handgriffen steht heute nichts an.')
+      : emptyState('leaf', p.doneToday.length ? 'Fertig für heute.' : 'Nichts im Fokus.', p.doneToday.length ? 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.' : (p.sundayRest ? 'Genieß deinen Sonntag.' : 'Heute steht nichts an. Neue Aufgaben legst du unter Aufgaben an.'))}</div>`;
 
-  const extra = p.extra.length ? `<section class="section"><div class="section-head"><h2 class="h2">Wenn Zeit bleibt</h2><span class="count">${fmtMin(p.extra.reduce((a, x) => a + x.t.minutes, 0))}</span></div>
-    <ul class="tasks quiet">${p.extra.map(x => taskRow(x.t, x)).join('')}</ul></section>` : '';
+  const extraItems = p.extra.filter(x => !isDaily(x.t));
+  const extra = extraItems.length ? `<section class="section"><div class="section-head"><h2 class="h2">Wenn Zeit bleibt</h2><span class="count">${fmtMin(extraItems.reduce((a, x) => a + x.t.minutes, 0))}</span></div>
+    <ul class="tasks quiet">${extraItems.map(x => taskRow(x.t, x)).join('')}</ul></section>` : '';
 
   const waiting = p.waiting.length ? `<p class="note" style="margin-top:14px">${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} bis Montag. Heute ist Ruhetag.</p>` : '';
 
-  const done = p.doneToday.length ? `<section class="section"><div class="section-head"><h2 class="h2">Erledigt</h2><span class="count">${fmtMin(p.usedMin)}</span></div>
-    <ul class="tasks">${p.doneToday.slice().reverse().map(l => `<li class="task done"><span class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></span>
+  const doneOther = p.doneToday.filter(l => !rDone.includes(l));
+  const done = doneOther.length ? `<section class="section"><div class="section-head"><h2 class="h2">Erledigt</h2><span class="count">${fmtMin(doneOther.reduce((a, l) => a + (l.minutes || 0), 0))}</span></div>
+    <ul class="tasks">${doneOther.slice().reverse().map(l => `<li class="task done"><span class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.5 3.5 7.5-8"/></svg></span>
       <div class="task-body" style="cursor:default"><div class="task-title">${esc(l.title)}</div><div class="task-meta"><span>${esc(roomName(l.roomId))}</span><span class="sep"></span><span>${fmtMin(l.minutes)}</span>${l.type === 'min' ? '<span class="tag tag-sage">Minimalversion</span>' : ''}</div></div>
       <button class="btn btn-ghost btn-sm" data-a="undoLog" data-id="${l.id}" aria-label="${esc(l.title)} rückgängig machen">${I('undo', 'i-sm')}<span class="hide-sm">Rückgängig</span></button></li>`).join('')}</ul></section>` : '';
 
@@ -1280,9 +1331,13 @@ function viewToday() {
   }).join('');
 
   const rem = reminders();
-  const remHtml = rem.length ? `<ul class="reminders">${rem.map(r => `<li>${I(r.icon, 'i-sm')}<a href="${r.href}">${esc(r.text)}</a></li>`).join('')}</ul>` : `<p class="note">Keine Erinnerungen. Alles im Rahmen.</p>`;
+  const remShown = ui.remAll ? rem : rem.slice(0, 3);
+  const remHtml = rem.length ? `<ul class="reminders">${remShown.map(r => `<li>${I(r.icon, 'i-sm')}<a href="${r.href}">${esc(r.text)}</a></li>`).join('')}</ul>${rem.length > 3 ? `<button class="link-btn" data-a="remAll">${ui.remAll ? 'Weniger anzeigen' : `Alle ${rem.length} anzeigen`}</button>` : ''}` : `<p class="note">Keine Erinnerungen. Alles im Rahmen.</p>`;
 
-  const roomsHtml = state.rooms.length ? `<div class="rooms-status">${state.rooms.map(r => { const s = roomStatus(r); return `<a class="rs" href="#/raeume/${encodeURIComponent(r.id)}"><span class="rs-top"><span>${esc(r.name)}</span><span>${s.label}</span></span><span class="meter"><span class="lvl-${s.level}" style="width:${s.pct}%"></span></span></a>`; }).join('')}</div>` : `<p class="note">Noch keine Räume angelegt.</p>`;
+  const needy = state.rooms.map(r => ({ r, s: roomStatus(r) })).filter(x => x.s.level === 'attention');
+  const roomsHtml = !state.rooms.length ? `<p class="note">Noch keine Räume angelegt.</p>`
+    : needy.length ? `<p class="note" style="margin:0 0 10px">${needy.length === 1 ? 'Ein Raum braucht' : `${needy.length} Räume brauchen`} Aufmerksamkeit:</p><div class="chips">${needy.map(x => `<a class="chip room-chip" href="#/raeume/${encodeURIComponent(x.r.id)}"><span class="status-dot lvl-attention"></span>${esc(x.r.name)}</a>`).join('')}</div>`
+    : `<p class="note">${I('leaf', 'i-sm inline-i')} Alle ${plural(state.rooms.length, 'Raum ist', 'Räume sind')} im grünen Bereich.</p>`;
 
   return `<div class="view">
   <header class="page-head">
@@ -1294,6 +1349,7 @@ function viewToday() {
   ${banners.join('')}
   <div class="today-grid">
     <div>
+      ${routine}
       <section class="section">
         <div class="section-head"><h2 class="h2">Fokus</h2>
           ${p.sundayRest ? '' : `<span class="toggle-row"><span>Leichter Tag</span><button class="switch" role="switch" aria-checked="${p.light}" aria-label="Leichter Tag: nur Minimalversionen" data-a="toggleLight"></button></span>`}
@@ -1344,13 +1400,13 @@ function viewCalendar() {
     const actual = t.due === S;
     return `<li class="row day-row"><div class="row-main" data-a="${actual ? 'taskMenu' : 'editTask'}" data-id="${t.id}"><div class="row-title">${esc(t.title)}</div>
       <div class="row-meta">${esc(roomName(t.roomId))} · ${fmtMin(t.minutes)} · ${recurLabel(t)}${actual && S < T ? ' · <span style="color:var(--bronze)">überfällig</span>' : ''}${!actual ? ' · Wiederholung' : ''}</div></div>
-      ${actual ? `<span class="day-actions"><button class="btn btn-soft btn-sm" data-a="postpone" data-id="${t.id}" aria-label="${esc(t.title)} um einen Tag verschieben">+1 Tag</button>
-        <button class="btn btn-soft btn-sm" data-a="reschedule" data-id="${t.id}">Termin</button>
-        <button class="icon-btn" data-a="complete" data-id="${t.id}" data-mode="full" aria-label="${esc(t.title)} erledigen">${I('check')}</button></span>` : ''}</li>`;
+      ${actual ? `<span class="day-actions"><button class="icon-btn" data-a="complete" data-id="${t.id}" data-mode="full" aria-label="${esc(t.title)} erledigen">${I('check')}</button><button class="icon-btn" data-a="taskMenu" data-id="${t.id}" aria-label="Optionen für ${esc(t.title)}: verschieben, Termin, bearbeiten">${I('dots')}</button></span>` : ''}</li>`;
   }).join('');
   const logRows = dayLog.map(l => `<li class="row"><div class="row-main"><div class="row-title" style="color:var(--text-2)">${esc(l.title)}</div><div class="row-meta">${l.type === 'min' ? 'Minimalversion' : 'Erledigt'} · ${fmtMin(l.minutes)} · ${esc(roomName(l.roomId))}</div></div><span class="tag tag-sage">erledigt</span></li>`).join('');
 
-  const seasons = seasonalPlan(12);
+  const seasonsAll = seasonalPlan(12);
+  const seasons = ui.seasonAll ? seasonsAll : seasonalPlan(3);
+  const seasonCount = g => g.reduce((a, x) => a + x.items.length, 0);
   const seasonHtml = seasons.length ? seasons.map(g => `<div class="season"><h4>${esc(g.label)}</h4><ul class="rows">${g.items.map(it => `<li class="row"><div class="row-main" data-a="editTask" data-id="${it.t.id}"><div class="row-title">${esc(it.t.title)}</div><div class="row-meta">${fmtLong(it.d)} · ${recurLabel(it.t)} · ${fmtMin(it.t.minutes)}</div></div>${it.d === it.t.due ? `<button class="btn btn-soft btn-sm" data-a="reschedule" data-id="${it.t.id}">Termin</button>` : ''}</li>`).join('')}</ul></div>`).join('')
     : emptyState('leaf', 'Keine saisonalen Aufgaben', 'Lege Aufgaben mit vierteljährlicher, halbjährlicher oder jährlicher Wiederholung an.');
 
@@ -1366,7 +1422,8 @@ function viewCalendar() {
     ${dayRows || logRows ? `<ul class="rows">${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
     <div class="row-actions" style="margin-top:14px"><button class="btn btn-soft btn-sm" data-a="newTask" data-date="${S}">${I('plus', 'i-sm')}Aufgabe an diesem Tag</button></div>
   </section>
-  <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">nächste 12 Monate</span></div>${seasonHtml}</section>
+  <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">nächste ${ui.seasonAll ? 12 : 3} Monate</span></div>${seasonHtml}
+    ${seasonCount(seasonsAll) > seasonCount(seasons) || ui.seasonAll ? `<button class="link-btn" data-a="seasonAll">${ui.seasonAll ? 'Nur die nächsten 3 Monate' : `Alle 12 Monate zeigen (${seasonCount(seasonsAll)})`}</button>` : ''}</section>
   </div>`;
 }
 
@@ -1422,7 +1479,7 @@ function viewRoom(id) {
 }
 
 /* ---------- Haushalt ---------- */
-const HH_TABS = [['waesche', 'Wäsche'], ['vorraete', 'Vorräte'], ['lebensmittel', 'Lebensmittel'], ['geraete', 'Geräte'], ['ordnung', 'Ordnung']];
+const HH_TABS = [['waesche', 'Wäsche'], ['vorraete', 'Vorräte'], ['lebensmittel', 'Einkauf'], ['geraete', 'Geräte'], ['ordnung', 'Ordnung']];
 function viewHousehold(sub) {
   const tab = HH_TABS.some(t => t[0] === sub) ? sub : 'waesche';
   const body = { waesche: hhLaundry, vorraete: hhInventory, lebensmittel: hhGroceries, geraete: hhAppliances, ordnung: hhOrganize }[tab]();
@@ -1468,7 +1525,7 @@ function hhLaundry() {
     ${runningHtml ? `<section class="section"><div class="section-head"><h2 class="h2">Läuft gerade</h2></div><ul class="rows">${runningHtml}</ul></section>` : ''}
   <section class="section"><div class="section-head"><h2 class="h2">Pflegeguide</h2><span class="count">Richtwerte</span></div>
     <p class="note">Das Pflegeetikett hat immer Vorrang. Die Angaben sind übliche Richtwerte.</p>
-    <div class="fabric">${FABRIC_GUIDE.map(f => `<div class="fabric-row"><h4>${esc(f.name)}</h4><div class="fabric-specs"><div><span>Waschen</span>${esc(f.temp)}</div><div><span>Trockner</span>${esc(f.dry)}</div><div><span>Bügeln</span>${esc(f.iron)}</div></div><p class="note" style="margin:8px 0 0">${esc(f.tip)}</p></div>`).join('')}</div></section>`;
+    <div class="fabric">${FABRIC_GUIDE.map(f => `<details class="fabric-row"><summary><h4>${esc(f.name)}</h4><span class="fabric-temp">${esc(f.temp.split(',')[0])}</span>${I('right', 'chev i-sm')}</summary><div class="fabric-specs"><div><span>Waschen</span>${esc(f.temp)}</div><div><span>Trockner</span>${esc(f.dry)}</div><div><span>Bügeln</span>${esc(f.iron)}</div></div><p class="note" style="margin:8px 0 4px">${esc(f.tip)}</p></details>`).join('')}</div></section>`;
 }
 
 function hhInventory() {
@@ -1568,8 +1625,10 @@ function viewTasks() {
   let list = state.tasks.filter(t => (f === 'all' ? !t.done : groupOf(t) === f) && (!ui.taskRoom || (ui.taskRoom === '_all' ? !t.roomId : t.roomId === ui.taskRoom)) && (!q || norm(t.title + ' ' + t.notes + ' ' + roomName(t.roomId)).includes(q)));
   const order = ['daily', 'weekly', 'monthly', 'season', 'once', 'done'];
   const groups = order.map(g => ({ g, items: list.filter(t => groupOf(t) === g).sort((a, b) => (a.recur.type === 'weekly' ? ((a.recur.weekday + 6) % 7) - ((b.recur.weekday + 6) % 7) : 0) || a.due.localeCompare(b.due)) })).filter(x => x.items.length);
-  const body = groups.length ? groups.map(({ g, items }) => `<div class="level-title">${labels[g]} · ${items.length}</div><ul class="rows">${items.map(t => `<li class="row"><div class="row-main" data-a="editTask" data-id="${t.id}" role="button" tabindex="0"><div class="row-title">${esc(t.title)}${t.priority === 3 ? ' <span class="tag">Wichtig</span>' : ''}</div>
-    <div class="row-meta">${recurLabel(t)} · ${esc(roomName(t.roomId))} · ${fmtMin(t.minutes)} · ${t.done ? 'erledigt ' + fmtRel(t.doneAt || today()) : 'nächster Termin ' + fmtRel(t.due)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul>`).join('')
+  const filtered = !!(q || ui.taskRoom || f !== 'all');
+  const isOpenGroup = g => filtered || (ui.taskGroups[g] ?? ['daily', 'weekly'].includes(g));
+  const body = groups.length ? groups.map(({ g, items }) => `<details class="task-group" data-g="${g}" ${isOpenGroup(g) ? 'open' : ''}><summary class="level-title">${labels[g]} · ${items.length}${I('right', 'chev i-sm')}</summary><ul class="rows">${items.map(t => `<li class="row"><div class="row-main" data-a="editTask" data-id="${t.id}" role="button" tabindex="0"><div class="row-title">${esc(t.title)}${t.priority === 3 ? ' <span class="tag">Wichtig</span>' : ''}</div>
+    <div class="row-meta">${recurLabel(t)} · ${esc(roomName(t.roomId))} · ${fmtMin(t.minutes)} · ${t.done ? 'erledigt ' + fmtRel(t.doneAt || today()) : 'nächster Termin ' + fmtRel(t.due)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul></details>`).join('')
     : emptyState('tasks', 'Keine Aufgaben gefunden', q || ui.taskRoom || f !== 'all' ? 'Ändere die Filter oder die Suche.' : 'Lege deine erste Aufgabe an.');
   return `<div class="view"><header class="page-head"><p class="eyebrow">Aufgaben</p><h1 class="display">Alles, was <em>wiederkehrt</em></h1>
     <p class="lede">${plural(state.tasks.filter(t => !t.done).length, 'aktive Aufgabe', 'aktive Aufgaben')}. Jede hat eine 5-Minuten-Version für Tage ohne Lust.</p>
@@ -2293,6 +2352,16 @@ const actions = {
     render();
   },
   feedback: () => openFeedback(),
+  remAll: () => { ui.remAll = !ui.remAll; render(); },
+  seasonAll: () => { ui.seasonAll = !ui.seasonAll; render(); },
+  routineDone: el => {
+    const id = el.dataset.id; const t = taskById(id); if (!t || !isOpen(t)) return;
+    const li = el.closest('.r-item'); if (li) { if (li.classList.contains('ticking')) return; li.classList.add('ticking'); }
+    setTimeout(() => {
+      const e = completeTask(id, el.dataset.mode || 'full'); if (!e) return;
+      render(); toast('Erledigt', { label: 'Rückgängig', fn: () => { undoLog(e.id); render(); toast('Wiederhergestellt'); } });
+    }, reduceMotion() ? 0 : 380);
+  },
   robotApply: () => { const d = ui.robotDiff; ui.robotDiff = null; if (d) { applyRobotDiff(state, d); save(); } closeSheet(); render(); toast(d ? 'Plan angepasst' : (ui.robotMsg || 'Gespeichert')); },
   robotSkip: () => { ui.robotDiff = null; closeSheet(); render(); toast('Gespeichert. Aufgaben unverändert.'); },
   robotPref: el => { state.settings[el.dataset.k] = el.dataset.v; save(); render(); openRobotReview('Gespeichert'); },
@@ -3196,6 +3265,7 @@ document.addEventListener('keydown', e => {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 });
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.task-group') && !(ui.taskSearch || ui.taskRoom || ui.taskFilter !== 'all')) ui.taskGroups[d.dataset.g] = d.open; }, true);
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); render(); });
 /* Navigation reagiert schon beim Antippen, nicht erst beim Loslassen */
 document.addEventListener('pointerdown', e => {
