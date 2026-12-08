@@ -344,7 +344,7 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .legend i.lg-bar{width:14px;height:3px;border-radius:2px;background:var(--taupe)}
 .legend i.lg-bar.over{background:var(--bronze)} .legend i.lg-bar.past{background:var(--sage)}
 .big-inline{display:inline-block;width:6px;height:6px;background:var(--text-2);transform:rotate(45deg);border-radius:1px;margin-left:6px;vertical-align:2px}
-.up-day + .up-day{margin-top:14px}
+.up-list .row{cursor:pointer}
 .up-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2);padding:10px 0 2px}
 .up-head .tag{text-transform:none;letter-spacing:0}
 .dots{display:flex;gap:3px;height:5px}
@@ -588,7 +588,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '20'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '21'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1581,14 +1581,17 @@ function viewCalendar() {
   const dayMin = dayAll.reduce((a, t) => a + t.minutes, 0);
   const routineRow = dayDaily.length ? `<li class="row day-row"><div class="row-main" ${S === T ? 'data-a="goToday" role="button" tabindex="0"' : ''}><div class="row-title">Tägliche Routine</div><div class="row-meta">${plural(dayDaily.length, 'Handgriff', 'Handgriffe')} · ${fmtMin(dayDaily.reduce((a, t) => a + t.minutes, 0))}${S === T ? ' · abhaken unter Heute' : ''}</div></div></li>` : '';
   // Demnächst: nur Nennenswertes der nächsten 14 Tage
-  const upFrom = addDays(T, 1), upTo = addDays(T, 14);
+  // Demnächst: 7 Tage, eine Zeile pro Tag, nur Nennenswertes
+  const upFrom = addDays(T, 1), upTo = addDays(T, 7);
   const upLoad = projectedLoad(upFrom, upTo);
   const notable = t => t.recur.type !== 'daily' && (isRare(t) || t.minutes >= 20);
-  const upDays = Array.from({ length: 14 }, (_, i) => addDays(upFrom, i)).map(d => ({ d, all: upLoad[d] || { min: 0, tasks: [] } })).map(x => ({ ...x, items: x.all.tasks.filter(notable) })).filter(x => x.items.length || tooFull(x.all.min, budgetFor(x.d)));
-  const upHtml = upDays.length ? upDays.map(x => { const b = budgetFor(x.d); const over = tooFull(x.all.min, b);
-    return `<div class="up-day"><div class="up-head"><span>${x.d === upFrom ? 'Morgen' : WD[dow(x.d)]}, ${fmtDate(x.d)}</span>${over ? `<span class="tag tag-bronze">voll · ${Math.round(x.all.min)} von ${b} Min.</span>` : ''}</div>
-      ${x.items.length ? `<ul class="rows">${x.items.map(t => `<li class="row"><div class="row-main" data-a="${t.due === x.d ? 'taskMenu' : 'editTask'}" data-id="${t.id}" role="button" tabindex="0"><div class="row-title">${esc(t.title)}${isRare(t) ? ' <i class="big-inline" aria-label="größere Aufgabe"></i>' : ''}</div><div class="row-meta">${esc(roomName(t.roomId))} · ${fmtMin(t.minutes)} · ${recurLabel(t)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul>` : `<p class="note" style="margin:4px 0 0">Viele kleine Aufgaben, nichts Großes.</p>`}</div>`; }).join('')
-    : `<p class="note">In den nächsten zwei Wochen steht nichts Größeres an.</p>`;
+  const upDays = Array.from({ length: 7 }, (_, i) => addDays(upFrom, i)).map(d => ({ d, all: upLoad[d] || { min: 0, tasks: [] } })).map(x => ({ ...x, items: x.all.tasks.filter(notable) })).filter(x => x.items.length || tooFull(x.all.min, budgetFor(x.d)));
+  const upHtml = upDays.length ? `<ul class="rows up-list">${upDays.map(x => {
+      const over = tooFull(x.all.min, budgetFor(x.d)); const names = x.items.map(t => t.title);
+      const what = names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '') : 'Viele kleine Aufgaben';
+      return `<li class="row up-day" data-a="calSelect" data-date="${x.d}" data-jump="1" role="button" tabindex="0"><div class="row-main"><div class="row-title">${x.d === upFrom ? 'Morgen' : WDS[dow(x.d)] + ', ' + fmtDate(x.d)}${x.items.some(isRare) ? ' <i class="big-inline" aria-label="größere Aufgabe"></i>' : ''}</div><div class="row-meta">${esc(what)}</div></div>${over ? `<span class="tag tag-bronze" title="${Math.round(x.all.min)} von ${budgetFor(x.d)} Min.">zu voll</span>` : ''}${I('right', 'chev i-sm')}</li>`;
+    }).join('')}</ul>`
+    : `<p class="note">In den nächsten 7 Tagen steht nichts Größeres an.</p>`;
   const isSun = dow(S) === 0 && state.settings.sundayFree;
   const dayRows = dayTasks.map(t => {
     const actual = t.due === S;
@@ -1599,9 +1602,11 @@ function viewCalendar() {
   const logRows = dayLog.map(l => `<li class="row"><div class="row-main"><div class="row-title" style="color:var(--text-2)">${esc(l.title)}</div><div class="row-meta">${l.type === 'min' ? 'Minimalversion' : 'Erledigt'} · ${fmtMin(l.minutes)} · ${esc(roomName(l.roomId))}</div></div><span class="tag tag-sage">erledigt</span></li>`).join('');
 
   const seasonsAll = seasonalPlan(12);
-  const seasons = ui.seasonAll ? seasonsAll : seasonalPlan(3);
   const seasonCount = g => g.reduce((a, x) => a + x.items.length, 0);
-  const seasonHtml = seasons.length ? seasons.map(g => `<div class="season"><h4>${esc(g.label)}</h4><ul class="rows">${g.items.map(it => `<li class="row"><div class="row-main" data-a="editTask" data-id="${it.t.id}"><div class="row-title">${esc(it.t.title)}</div><div class="row-meta">${fmtLong(it.d)} · ${recurLabel(it.t)} · ${fmtMin(it.t.minutes)}</div></div>${it.d === it.t.due ? `<button class="btn btn-soft btn-sm" data-a="reschedule" data-id="${it.t.id}">Termin</button>` : ''}</li>`).join('')}</ul></div>`).join('')
+  const nextRare = seasonsAll.flatMap(g => g.items).slice(0, 4);
+  const seasons = seasonsAll;
+  const seasonHtml = !ui.seasonAll ? (nextRare.length ? `<div class="season"><ul class="rows">${nextRare.map(it => `<li class="row"><div class="row-main" data-a="editTask" data-id="${it.t.id}" role="button" tabindex="0"><div class="row-title">${esc(it.t.title)}</div><div class="row-meta">${WDS[dow(it.d)]}, ${fmtDate(it.d)} · ${recurLabel(it.t)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul></div>` : '<p class="note">Keine größeren Termine in den nächsten 12 Monaten.</p>')
+    : seasons.length ? seasons.map(g => `<div class="season"><h4>${esc(g.label)}</h4><ul class="rows">${g.items.map(it => `<li class="row"><div class="row-main" data-a="editTask" data-id="${it.t.id}"><div class="row-title">${esc(it.t.title)}</div><div class="row-meta">${fmtLong(it.d)} · ${recurLabel(it.t)} · ${fmtMin(it.t.minutes)}</div></div>${it.d === it.t.due ? `<button class="btn btn-soft btn-sm" data-a="reschedule" data-id="${it.t.id}">Termin</button>` : ''}</li>`).join('')}</ul></div>`).join('')
     : emptyState('leaf', 'Keine saisonalen Aufgaben', 'Lege Aufgaben mit vierteljährlicher, halbjährlicher oder jährlicher Wiederholung an.');
 
   return `<div class="view">
@@ -1611,15 +1616,14 @@ function viewCalendar() {
     <div class="cal-grid">${cells}</div>
     <div class="legend"><span><i class="lg-bar"></i>Geplant im Verhältnis zu deiner Zeit</span><span><i class="lg-bar over"></i>Überbucht</span><span><i class="lg-bar past"></i>Erledigt</span><span><i class="big"></i>Größere Aufgabe</span></div>
   </header>
-  <section class="section"><div class="section-head"><h2 class="h2">${fmtLong(S)}</h2><span class="count">${dayTasks.length ? fmtMin(dayMin) + ' / ' + fmtMin(budgetFor(S)) : ''}</span></div>
+  <section class="section" id="calDay"><div class="section-head"><h2 class="h2">${fmtLong(S)}</h2><span class="count">${dayTasks.length ? fmtMin(dayMin) + ' / ' + fmtMin(budgetFor(S)) : ''}</span></div>
     ${robotTodayLine(S)}${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
     ${dayRows || logRows || routineRow ? `<ul class="rows">${routineRow}${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
     <div class="row-actions" style="margin-top:14px"><button class="btn btn-soft btn-sm" data-a="newTask" data-date="${S}">${I('plus', 'i-sm')}Aufgabe an diesem Tag</button></div>
   </section>
-  <section class="section"><div class="section-head"><h2 class="h2">Demnächst</h2><span class="count">nächste 14 Tage</span></div>
-    <p class="note" style="margin:-6px 0 8px">Größere Aufgaben ab 20 Minuten und alles, was seltener als wöchentlich ansteht. Spürbar zu volle Tage sind markiert.</p>${upHtml}</section>
-  <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">nächste ${ui.seasonAll ? 12 : 3} Monate</span></div>${seasonHtml}
-    ${seasonCount(seasonsAll) > seasonCount(seasons) || ui.seasonAll ? `<button class="link-btn" data-a="seasonAll">${ui.seasonAll ? 'Nur die nächsten 3 Monate' : `Alle 12 Monate zeigen (${seasonCount(seasonsAll)})`}</button>` : ''}</section>
+  <section class="section"><div class="section-head"><h2 class="h2">Demnächst</h2><span class="count">größere Aufgaben, 7 Tage</span></div>${upHtml}</section>
+  <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">${ui.seasonAll ? 'nächste 12 Monate' : 'die nächsten Termine'}</span></div>${seasonHtml}
+    ${seasonCount(seasonsAll) > nextRare.length || ui.seasonAll ? `<button class="link-btn" data-a="seasonAll">${ui.seasonAll ? 'Weniger anzeigen' : `Alle anzeigen (${seasonCount(seasonsAll)})`}</button>` : ''}</section>
   </div>`;
 }
 
@@ -2522,7 +2526,7 @@ const actions = {
   },
   openDay: el => { ui.calDay = el.dataset.date; ui.calMonth = el.dataset.date.slice(0, 7); location.hash = '#/kalender'; },
 
-  calSelect: el => { ui.calDay = el.dataset.date; ui.calMonth = el.dataset.date.slice(0, 7); render(); },
+  calSelect: el => { ui.calDay = el.dataset.date; ui.calMonth = el.dataset.date.slice(0, 7); render(); if (el.dataset.jump) { const d = $('#calDay'); if (d) window.scrollTo({ top: d.getBoundingClientRect().top + scrollY - 16, behavior: reduceMotion() ? 'instant' : 'smooth' }); } },
   calPrev: () => { const [y, m] = ui.calMonth.split('-').map(Number); ui.calMonth = toStr(new Date(y, m - 2, 1)).slice(0, 7); render(); },
   calNext: () => { const [y, m] = ui.calMonth.split('-').map(Number); ui.calMonth = toStr(new Date(y, m, 1)).slice(0, 7); render(); },
   goToday: () => { location.hash = '#/heute'; },
