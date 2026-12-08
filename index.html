@@ -571,7 +571,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '16'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '17'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1755,7 +1755,7 @@ function groceryList() {
     ${ui.grocDictate ? `<form class="panel" data-f="grocParse" novalidate style="margin:14px 0 4px">
       <div class="field" style="margin-bottom:10px"><label for="gl-text">Was brauchst du?</label>
       <textarea class="input" id="gl-text" name="text" rows="2" maxlength="800" style="min-height:76px" placeholder="z. B. „Zwei Liter Milch, Brot, sechs Eier und Spülmittel“"></textarea>
-      <span class="hint">Sprich einfach drauflos${SR ? '' : ' über das Mikrofon deiner Tastatur'}. Komma oder „und“ trennt die Artikel, Mengen wie „zwei Liter“ werden erkannt.</span>
+      <span class="hint">${SR ? 'Tippe auf „Sprechen“ und zähl einfach auf. Kurze Pausen sind kein Problem, nach ein paar Sekunden Stille oder mit „Fertig“ ist Schluss.' : 'Sprich über das Mikrofon deiner Tastatur einfach drauflos.'} Mengen wie „zwei Liter“ werden erkannt.</span>
       <div class="err" data-err="grocParse"></div></div>
       <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Auf die Liste</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic" data-ta="gl-text">${I('mic', 'i-sm')}Sprechen</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-a="grocDictate">Schließen</button></div></form>` : ''}
     <div class="row-actions" style="margin:12px 0">${ui.grocDictate ? '' : `<button class="btn btn-soft btn-sm" data-a="grocDictate">${I('mic', 'i-sm')}Mehrere einsprechen</button>`}${lowStock().length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">Fehlende Vorräte übernehmen</button>` : ''}</div>
@@ -2057,6 +2057,58 @@ function viewMore() {
    Sheets, Toast, Bestätigungen
    ===================================================================== */
 let laundryRecog = null;
+/* Diktat: hört durchgehend zu, startet die Erkennung neu, wenn das Gerät sie bei einer Pause beendet,
+   und endet erst nach „Fertig“ oder rund 4 Sekunden Stille. Pausen werden zu Kommas. */
+const DICT_SILENCE = 4000, DICT_IDLE = 9000, DICT_MAX = 120000;
+function startDictation(SR, taId, micSel) {
+  const ta0 = $('#' + taId);
+  const base = ta0 ? ta0.value.trim() : '';
+  const s = { segs: [], interim: '', stopped: false, heard: false, last: Date.now(), started: Date.now(), restarts: 0, rec: null, timer: null };
+  const btn = () => $(micSel);
+  const show = () => {
+    const ta = $('#' + taId); if (!ta) return;
+    const parts = [base, ...s.segs, s.interim].map(x => x.trim()).filter(Boolean);
+    ta.value = parts.join(', ');
+  };
+  const setBtn = on => { const b = btn(); if (!b) return; b.classList.toggle('listening', on); b.innerHTML = on ? `${I('mic', 'i-sm')}Fertig` : `${I('mic', 'i-sm')}Sprechen`; b.setAttribute('aria-label', on ? 'Zuhören beenden' : 'Sprechen'); };
+  const finish = () => {
+    if (s.stopped) return; s.stopped = true; clearInterval(s.timer); laundryRecog = null;
+    try { s.rec && s.rec.stop(); } catch (_) { /* egal */ }
+    if (s.interim) { s.segs.push(s.interim); s.interim = ''; }
+    show(); setBtn(false);
+    const ta = $('#' + taId);
+    if (ta && ta.value.trim() && ta.value.trim() !== base) forms[ta.form.dataset.f](ta.form);
+    else if (!s.heard) toast('Nichts gehört. Noch einmal versuchen?');
+  };
+  const listen = () => {
+    if (s.stopped) return;
+    const r = new SR(); s.rec = r;
+    r.lang = 'de-DE'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex || 0; i < e.results.length; i++) {
+        const res = e.results[i]; const t = (res[0] && res[0].transcript || '').trim(); if (!t) continue;
+        if (res.isFinal) s.segs.push(t); else interim += (interim ? ' ' : '') + t;
+      }
+      s.interim = interim; s.heard = true; s.last = Date.now(); show();
+    };
+    r.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { s.stopped = true; clearInterval(s.timer); laundryRecog = null; setBtn(false); toast('Mikrofon nicht erlaubt. Das Mikrofon der Tastatur geht trotzdem.'); }
+      // „no-speech“, „aborted“, „network“: einfach neu starten lassen (onend)
+    };
+    r.onend = () => {
+      if (s.stopped) return;
+      if (s.interim) { s.segs.push(s.interim); s.interim = ''; show(); }   // Rest des Satzes übernehmen
+      if (++s.restarts > 40 || Date.now() - s.started > DICT_MAX) { finish(); return; }
+      setTimeout(() => { try { listen(); } catch (_) { finish(); } }, 120);
+    };
+    r.start();
+  };
+  laundryRecog = { finish };
+  setBtn(true);
+  s.timer = setInterval(() => { const quiet = Date.now() - s.last; if ((s.heard && quiet > DICT_SILENCE) || (!s.heard && quiet > DICT_IDLE) || Date.now() - s.started > DICT_MAX) finish(); }, 400);
+  try { listen(); } catch (_) { s.stopped = true; clearInterval(s.timer); laundryRecog = null; setBtn(false); toast('Spracherkennung ist hier nicht verfügbar. Nutze das Mikrofon der Tastatur.'); }
+}
 let sheetCloseTimer = null, lastFocus = null, pendingConfirm = null, toastTimer = null, toastFn = null;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -2473,18 +2525,10 @@ const actions = {
   },
   laundryMic: el => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const taId = el.dataset.ta || 'lw-text'; const micSel = `[data-a="laundryMic"]${el.dataset.ta ? `[data-ta="${taId}"]` : ':not([data-ta])'}`;
+    const taId = el.dataset.ta || 'lw-text';
     if (!SR) { toast('Nutze das Mikrofon auf deiner Tastatur.'); const ta = $('#' + taId); if (ta) ta.focus(); return; }
-    if (laundryRecog) { try { laundryRecog.stop(); } catch (_) { /* egal */ } return; }
-    try {
-      const r = new SR(); laundryRecog = r;
-      r.lang = 'de-DE'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
-      el.classList.add('listening'); el.innerHTML = `${I('mic', 'i-sm')}Hört zu …`;
-      r.onresult = e => { const t = [...e.results].map(x => x[0].transcript).join(' ').trim(); const ta = $('#' + taId); if (ta && t) ta.value = (ta.value.trim() ? ta.value.trim() + ', ' : '') + t; };
-      r.onerror = e => { toast(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon nicht erlaubt. Das Mikrofon der Tastatur geht trotzdem.' : e.error === 'no-speech' ? 'Nichts gehört. Noch einmal versuchen?' : 'Spracherkennung hat nicht geklappt. Nutze das Mikrofon der Tastatur.'); };
-      r.onend = () => { laundryRecog = null; const b = $(micSel); if (b) { b.classList.remove('listening'); b.innerHTML = `${I('mic', 'i-sm')}Sprechen`; } const ta = $('#' + taId); if (ta && ta.value.trim()) forms[ta.form.dataset.f](ta.form); };
-      r.start();
-    } catch (e) { laundryRecog = null; el.classList.remove('listening'); el.innerHTML = `${I('mic', 'i-sm')}Sprechen`; toast('Spracherkennung ist hier nicht verfügbar. Nutze das Mikrofon der Tastatur.'); }
+    if (laundryRecog) { laundryRecog.finish(); return; }
+    startDictation(SR, taId, el.dataset.ta ? `[data-a="laundryMic"][data-ta="${taId}"]` : '[data-a="laundryMic"]:not([data-ta])');
   },
   laundryClear: () => { const before = state.laundry.slice(); state.laundry = state.laundry.filter(l => !(l.status === 'done' && (!l.iron || l.ironed))); save(); render(); toast('Fertige Wäsche entfernt', { label: 'Rückgängig', fn: () => { state.laundry = before; save(); render(); } }); },
 
