@@ -168,6 +168,19 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+.robot-line{display:flex;gap:9px;align-items:flex-start;color:var(--text-2);font-size:13.5px;line-height:1.5;margin:10px 0 0}
+.robot-line .i{color:var(--sage);margin-top:2px;flex:none}
+.robot-box{padding:18px 18px 16px;margin-top:18px}
+.robot-box .h3{display:flex;gap:8px;align-items:center;font-family:var(--serif);font-weight:500;font-size:20px;margin:0 0 12px}
+.robot-box .seg button{font-size:12.5px}
+.wd-chip{cursor:pointer;min-width:46px;justify-content:center;position:relative}
+.wd-chip input{position:absolute;opacity:0;pointer-events:none}
+.wd-chip:has(input:checked){background:var(--text);color:var(--bg);border-color:var(--text)}
+.wd-chip:focus-within{outline:2px solid var(--sage);outline-offset:2px}
+.robot-fields .chips label.chip:not(.wd-chip){cursor:pointer}
+.robot-fields .chips label.chip:not(.wd-chip) input{accent-color:var(--sage)}
+.diff-h{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);font-weight:500;margin:18px 0 6px}
+.diff-list{margin:0;padding-left:18px;font-size:14px;line-height:1.6}
 .file-btn:focus-within{outline:2px solid var(--sage);outline-offset:2px}
 .banner.alert .i{color:var(--alert)}
 .empty{padding:34px 8px;text-align:center;color:var(--text-2)}
@@ -495,7 +508,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '7'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '8'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -565,6 +578,7 @@ const ICONS = {
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6c0-.8-.7-1.5-1.5-1.5H6c-.8 0-1.5.7-1.5 1.5v8c0 .8.7 1.5 1.5 1.5h2.5"/>',
   download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>',
   share: '<path d="M12 3.5v11M8.2 7.3 12 3.5l3.8 3.8"/><path d="M8.6 10.5H6.8c-.7 0-1.3.6-1.3 1.3v7.4c0 .7.6 1.3 1.3 1.3h10.4c.7 0 1.3-.6 1.3-1.3v-7.4c0-.7-.6-1.3-1.3-1.3h-1.8"/>',
+  robot: '<circle cx="12" cy="12" r="8.5"/><path d="M4.6 9.6h14.8"/><circle cx="12" cy="14.6" r="1.5"/>',
   message: '<path d="M4.5 6.3c0-.9.7-1.6 1.6-1.6h11.8c.9 0 1.6.7 1.6 1.6v8.4c0 .9-.7 1.6-1.6 1.6H10l-4.3 3.4v-3.4h0c-.7 0-1.2-.7-1.2-1.6z"/>',
   leaf: '<path d="M5 19c0-8 5-13.5 14.5-14-.5 9.5-6 14.5-14 14.5zM5 19l7-7"/>',
   arrow: '<path d="M5 12h14M13.5 6.5 19 12l-5.5 5.5"/>',
@@ -677,7 +691,7 @@ const ui = {
 function defaults() {
   return {
     version: 1,
-    settings: { name: '', weekdayMinutes: 30, saturdayMinutes: 90, sundayMinutes: 5, reminderTime: '18:00', notify: false, theme: 'auto', sundayFree: true },
+    settings: { name: '', weekdayMinutes: 30, saturdayMinutes: 90, sundayMinutes: 5, reminderTime: '18:00', notify: false, theme: 'auto', sundayFree: true, robotVacuum: 'corners', robotMop: 'normal' },
     meta: { created: today(), lastNotified: '' },
     rooms: [], tasks: [], log: [], laundry: [], inventory: [], appliances: [], organize: [], templates: [], consumption: [],
     groceries: { list: [], stock: [] },
@@ -700,6 +714,7 @@ function normalize(s) {
     const x = { priority: 2, minutes: 10, minVersion: '', notes: '', products: [], applianceIds: [], sundayOk: false, active: true, done: false, roomId: null, ...t };
     x.recur = { type: 'none', interval: 1, ...(t.recur && typeof t.recur === 'object' ? t.recur : {}) };
     if (!RECUR_TYPES[x.recur.type]) x.recur.type = 'none';
+    if (x.recur.days !== undefined) { const d = Array.isArray(x.recur.days) ? [...new Set(x.recur.days.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))] : []; if (d.length > 1 && x.recur.type === 'weekly') x.recur.days = wdOrder(d); else delete x.recur.days; }
     if (!Array.isArray(x.products)) x.products = [];
     if (!Array.isArray(x.applianceIds)) x.applianceIds = [];
     x.minutes = clamp(Number(x.minutes) || 10, 1, 480);
@@ -708,6 +723,12 @@ function normalize(s) {
     return x;
   });
   out.inventory = out.inventory.filter(i => i && i.id && i.name);
+  const roomIds = new Set(out.rooms.map(r => r.id));
+  out.appliances = out.appliances.filter(a => a && a.id && a.name).map(a => {
+    const x = { notes: '', ...a };
+    if (x.robot || ROBOT_RE.test(x.name)) { x.robot = normRobot(x.robot); x.robot.roomIds = x.robot.roomIds.filter(id => roomIds.has(id)); } else delete x.robot;
+    return x;
+  });
   if (!out.meta.laundryLabelsV2) { out.laundry.forEach(l => { if (l && l.label) { const c = cleanLaundryLabel(l.label); if (c) l.label = c; } }); out.meta.laundryLabelsV2 = true; }
   out.log = out.log.filter(l => l && l.id && isDateStr(l.date));
   const st = out.settings;
@@ -715,6 +736,8 @@ function normalize(s) {
   st.saturdayMinutes = clamp(Number(st.saturdayMinutes) || 0, 0, 600);
   st.sundayMinutes = clamp(Number(st.sundayMinutes) || 0, 0, 600);
   if (!/^\d{2}:\d{2}$/.test(st.reminderTime)) st.reminderTime = '18:00';
+  if (!['corners', 'normal', 'never'].includes(st.robotVacuum)) st.robotVacuum = 'corners';
+  if (!['normal', 'monthly', 'never'].includes(st.robotMop)) st.robotMop = 'normal';
   return out;
 }
 
@@ -759,6 +782,10 @@ function stepFrom(t, d) {
   const n = Math.max(1, Number(r.interval) || 1);
   if (r.type === 'daily') return allowedDate(t, addDays(d, 1));
   if (r.type === 'weekly') {
+    if (Array.isArray(r.days) && r.days.length > 1) {
+      let x = addDays(d, 1); let g = 0; while (!r.days.includes(dow(x)) && g++ < 8) x = addDays(x, 1);
+      return allowedDate(t, x);
+    }
     if (r.weekday !== undefined && r.weekday !== null && r.weekday !== '') {
       let x = addDays(d, 1); while (dow(x) !== Number(r.weekday)) x = addDays(x, 1);
       return allowedDate(t, addDays(x, 7 * (n - 1)));
@@ -890,10 +917,190 @@ const lowStock = () => state.inventory.filter(i => i.qty !== null && i.qty !== '
 const expiringFood = (days = 2) => state.groceries.stock.filter(f => f.expiry && diffDays(today(), f.expiry) <= days).sort((a, b) => a.expiry.localeCompare(b.expiry));
 const applianceTasks = aid => state.tasks.filter(t => isOpen(t) && (t.applianceIds || []).includes(aid)).sort((a, b) => a.due.localeCompare(b.due));
 
+/* ---------- Saugroboter: Einstellungen → passende Aufgaben ---------- */
+const ROBOT_RE = /saug.?roboter|wischroboter|staubroboter|roomba|roborock|ecovacs|deebot|dreame/i;
+const isRobot = a => !!(a && a.robot);
+function wdOrder(d) { return [...d].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)); }
+function wdList(d) { return d.length === 7 ? 'täglich' : wdOrder(d).map(w => WDS[w]).join(', '); }
+function normRobot(r) {
+  r = r && typeof r === 'object' ? r : {};
+  const days = Array.isArray(r.days) ? [...new Set(r.days.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))] : [];
+  return {
+    auto: !!r.auto, days: days.length ? wdOrder(days) : [1, 2, 3, 4, 5, 6, 0], station: !!r.station,
+    mop: ['none', 'manual', 'station'].includes(r.mop) ? r.mop : 'none', prep: r.prep === undefined ? true : !!r.prep,
+    roomIds: Array.isArray(r.roomIds) ? r.roomIds.filter(x => typeof x === 'string') : []
+  };
+}
+function daysRecur(days, sundayFree) {
+  let d = [...new Set(days.map(Number))].filter(x => x >= 0 && x <= 6);
+  if (sundayFree) d = d.filter(x => x !== 0);
+  d = wdOrder(d);
+  if (!d.length) return null;
+  if (d.length === (sundayFree ? 6 : 7)) return { type: 'daily', interval: 1 };
+  if (d.length === 1) return { type: 'weekly', weekday: d[0], interval: 1 };
+  return { type: 'weekly', weekday: d[0], days: d, interval: 1 };
+}
+const robotRunsOn = (a, d) => isRobot(a) && a.robot.auto && a.robot.days.includes(dow(d));
+function robotArea(a, rooms) {
+  const names = (a.robot.roomIds || []).map(id => (rooms.find(r => r.id === id) || {}).name).filter(Boolean);
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} und ${names.length - 3} weitere` : names.join(', ');
+}
+function robotSummary(a) {
+  const r = a.robot;
+  return [`${r.auto ? 'Fährt automatisch' : 'Startest du selbst'}: ${wdList(r.days)}`, r.station ? 'mit Absaugstation' : 'ohne Absaugstation', r.mop === 'none' ? 'saugt nur' : r.mop === 'station' ? 'wischt, Station reinigt die Pads' : 'wischt auch'].join(' · ');
+}
+function robotTodayLine(d) {
+  const runs = state.appliances.filter(a => robotRunsOn(a, d)); if (!runs.length) return '';
+  const parts = runs.map(a => { const ar = robotArea(a, state.rooms); return esc(a.name) + (ar ? ` <span class="faint">(${esc(ar)})</span>` : ''); });
+  const who = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' und ' + parts[parts.length - 1] : parts[0];
+  return `<p class="robot-line">${I('robot', 'i-sm')}<span>${d === today() ? 'Heute' : 'An diesem Tag'} ${runs.length > 1 ? 'fahren' : 'fährt'} ${who}. Darum musst du dich nicht kümmern.</span></p>`;
+}
+function firstDue(recur, from, sunFree) {
+  let d = from;
+  if (recur.type === 'weekly') {
+    const ds = Array.isArray(recur.days) && recur.days.length > 1 ? recur.days : [Number(recur.weekday)];
+    for (let k = 0; k < 7 && !ds.includes(dow(d)); k++) d = addDays(d, 1);
+  } else if (MONTH_STEP[recur.type] && recur.nth && recur.weekday !== undefined) {
+    const base = parse(from);
+    for (let k = 0; k < 14; k++) { const m = new Date(base.getFullYear(), base.getMonth() + k, 1); const x = nthWeekday(m.getFullYear(), m.getMonth(), Number(recur.weekday), Number(recur.nth)); if (x >= from) { d = x; break; } }
+  }
+  if (sunFree && dow(d) === 0) d = addDays(d, 1);
+  return d;
+}
+function robotSpecs(s, opt = {}) {
+  const st = s.settings; const robots = s.appliances.filter(isRobot); const sunFree = st.sundayFree;
+  const vacuums = s.appliances.filter(a => !isRobot(a) && /sauger/i.test(a.name));
+  const canVac = opt.canVac ?? (vacuums.length > 0 || s.tasks.some(t => !String(t.gen || '').startsWith('robot:') && /staubsaugen|nachsaugen/i.test(t.title)));
+  const pets = opt.pets ?? s.tasks.some(t => /Näpfe|Katzenklo|Tierhaare/i.test(t.title));
+  const maintDay = st.saturdayMinutes >= 20 ? 6 : 3;
+  const anyMop = robots.some(a => a.robot.mop !== 'none');
+  const specs = []; const inv = [];
+  const S = (key, o) => specs.push({ key, prio: 2, roomId: null, products: [], notes: '', sundayOk: false, applianceIds: [], ...o });
+  const nth = i => (i % 4) + 1;
+  robots.forEach((a, i) => {
+    const r = a.robot; const n = a.name; const apps = [a.id];
+    const area = robotArea(a, s.rooms); const areaNote = area ? `Fährt in: ${area}.` : '';
+    const steps = []; let mins = 0;
+    if (r.prep) { steps.push('Boden freiräumen'); mins += 2; }
+    if (!r.station) { steps.push('Behälter leeren'); mins += 1; }
+    if (r.mop === 'manual') { steps.push('Wassertank füllen und Pad wechseln'); mins += 2; }
+    if (r.auto) {
+      const rec = steps.length ? daysRecur(r.days.map(d => (d + 6) % 7), sunFree) : null;
+      if (rec) S(`robot:${a.id}:prep`, { title: `${n}: ${steps.join(', ')}`, minutes: mins, minVersion: r.prep ? 'Nur Kabel und Socken vom Boden.' : 'Nur den Behälter leeren.', recur: rec, applianceIds: apps, notes: `Am Abend, bevor er fährt. ${areaNote}`.trim() });
+    } else {
+      const rec = daysRecur(r.days, sunFree);
+      if (rec) S(`robot:${a.id}:start`, { title: `${n}: ${[...steps, 'starten'].join(', ')}`, minutes: mins + 1, minVersion: 'Nur den Hauptraum freiräumen und starten.', recur: rec, applianceIds: apps, notes: areaNote });
+    }
+    S(`robot:${a.id}:brush`, { title: `${n}: Bürsten und Räder von Haaren befreien`, minutes: 5, minVersion: 'Nur die Hauptbürste.', recur: { type: 'weekly', weekday: maintDay, interval: pets ? 1 : 2 }, applianceIds: apps, prio: 1 });
+    if (r.mop === 'station') {
+      S(`robot:${a.id}:water`, { title: `${n}: Frischwasser auffüllen, Schmutzwasser leeren`, minutes: 3, minVersion: 'Nur das Schmutzwasser leeren.', recur: { type: 'weekly', weekday: maintDay, interval: 1 }, applianceIds: apps });
+      S(`robot:${a.id}:stationclean`, { title: `${n}: Station und Wischpads gründlich reinigen`, minutes: 10, minVersion: 'Nur die Wanne der Station auswischen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i + 2) }, applianceIds: apps });
+    }
+    S(`robot:${a.id}:filter`, { title: `${n}: Filter ausklopfen und Sensoren abwischen`, minutes: 5, minVersion: 'Nur den Filter ausklopfen.', recur: { type: 'monthly', interval: 1, weekday: maintDay, nth: nth(i) }, applianceIds: apps });
+    if (r.station) S(`robot:${a.id}:bag`, { title: `${n}: Beutel der Absaugstation prüfen`, minutes: 3, minVersion: 'Nur nachsehen, wie voll er ist.', recur: { type: 'monthly', interval: 2, weekday: maintDay, nth: nth(i + 1) }, applianceIds: apps, products: ['Staubbeutel für Absaugstation'], notes: 'Ist er voll, wechseln. Ein Ersatzbeutel sollte im Haus sein.' });
+    S(`robot:${a.id}:parts`, { title: `${n}: Filter und Seitenbürste tauschen`, minutes: 10, minVersion: 'Nur den Filter tauschen.', recur: { type: 'quarterly', interval: 1, weekday: maintDay, nth: nth(i + 3) }, applianceIds: apps, products: ['Ersatzfilter für Saugroboter', 'Seitenbürsten für Saugroboter'], notes: 'Die Hauptbürste etwa alle 6 bis 12 Monate tauschen.' });
+  });
+  if (robots.length) {
+    inv.push(['Ersatzfilter für Saugroboter', 'Ersatzteile', 'Stück'], ['Seitenbürsten für Saugroboter', 'Ersatzteile', 'Stück']);
+    if (robots.some(a => a.robot.station)) inv.push(['Staubbeutel für Absaugstation', 'Ersatzteile', 'Stück']);
+  }
+  // Selbst saugen
+  const vapps = vacuums.map(a => a.id);
+  const fullVac = { title: 'Staubsaugen', minutes: clamp(10 + 3 * s.rooms.length, 15, 60), minVersion: 'Nur die Laufwege.', recur: { type: 'weekly', weekday: maintDay, interval: 1 }, applianceIds: vapps, adopt: true };
+  if (canVac) {
+    if (!robots.length) S('home:vac-full', fullVac);
+    else if (st.robotVacuum === 'normal') S('home:vac-full', fullVac);
+    else {
+      const specified = robots.every(a => a.robot.roomIds.length);
+      const covered = new Set(robots.flatMap(a => a.robot.roomIds));
+      const rest = specified ? s.rooms.filter(r => r.level !== 'Draußen' && !/treppe|balkon|terrasse|garten/i.test(r.name) && !covered.has(r.id)) : [];
+      if (rest.length) S('home:vac-rest', { title: `Staubsaugen: ${rest.length > 3 ? rest.slice(0, 3).map(r => r.name).join(', ') + ' …' : rest.map(r => r.name).join(', ')}`, minutes: clamp(5 * rest.length, 5, 40), minVersion: 'Nur die Laufwege.', recur: { type: 'weekly', weekday: maintDay, interval: 1 }, roomId: rest.length === 1 ? rest[0].id : null, applianceIds: vapps, notes: 'Räume, in die kein Saugroboter fährt.' });
+      if (st.robotVacuum === 'corners') S('home:vac-corners', { title: 'Ecken und Teppiche nachsaugen', minutes: 10, minVersion: 'Nur sichtbare Stellen.', recur: { type: 'weekly', weekday: maintDay, interval: 2 }, applianceIds: vapps, prio: 1, adopt: true });
+    }
+  }
+  // Selbst wischen (nur relevant, wenn ein Roboter wischt)
+  if (anyMop && st.robotMop !== 'never') S('home:mop', { title: 'Böden wischen', minutes: 15, minVersion: 'Nur Küche und Bad.', recur: { type: 'weekly', weekday: maintDay, interval: st.robotMop === 'monthly' ? 4 : 2 }, products: ['Wischmopp', 'Allzweckreiniger'], prio: 1, adopt: true, mopMode: st.robotMop });
+  const managed = key => key.startsWith('robot:') || (key === 'home:vac-full2' ? robots.length > 0 : key.startsWith('home:vac-') && canVac) || (key === 'home:mop' && anyMop);
+  return { specs, inv, managed, maintDay };
+}
+const ROBOT_LEGACY = [
+  [/^Böden freiräumen und Saugroboter starten$/, 'robot:legacy-start'], [/^Saugroboter-Pflege$/, 'robot:legacy-care'],
+  [/^Filter de[rs] Saugroboters? reinigen$/, 'robot:legacy-filter'], [/^Ecken und Teppiche nachsaugen$/, 'home:vac-corners'],
+  [/^Staubsaugen$/, 'home:vac-full'], [/^Staubsaugen, zweite Runde$/, 'home:vac-full2'], [/^Böden wischen$/, 'home:mop']
+];
+const taskKey = t => t.gen || (ROBOT_LEGACY.find(([re]) => re.test(t.title)) || [])[1] || '';
+const recurSig = r => JSON.stringify({ type: r.type, interval: Number(r.interval) || 1, weekday: r.type === 'daily' || r.weekday === undefined || r.weekday === null || r.weekday === '' ? null : Number(r.weekday), days: Array.isArray(r.days) && r.days.length > 1 ? r.days : null, nth: r.nth || null });
+function specTask(sp, from, sunFree) {
+  return { id: uid(), title: sp.title, roomId: sp.roomId || null, minutes: Math.max(1, Math.round(sp.minutes)), minVersion: sp.minVersion, priority: sp.prio || 2, recur: { ...sp.recur }, due: firstDue(sp.recur, from, sunFree), notes: sp.notes || '', products: [...sp.products], applianceIds: [...sp.applianceIds], sundayOk: !!sp.sundayOk, active: true, done: false, gen: sp.key };
+}
+function robotDiff(s, opt) {
+  const { specs, inv, managed } = robotSpecs(s, opt);
+  const byKey = new Map();
+  for (const t of s.tasks) { if (t.done) continue; const k = taskKey(t); if (k && !byKey.has(k)) byKey.set(k, t); }
+  const add = [], update = [], remove = [];
+  for (const sp of specs) {
+    const t = byKey.get(sp.key); byKey.delete(sp.key);
+    if (!t) { add.push(sp); continue; }
+    const ch = {};
+    if (sp.adopt) {
+      if (sp.key === 'home:mop' && t.recur.type === 'weekly') {
+        const want = sp.mopMode === 'monthly' ? 4 : (t.robotPrevInterval || Number(t.recur.interval) || 1);
+        if ((Number(t.recur.interval) || 1) !== want) ch.interval = want;
+      }
+    } else {
+      if (t.title !== sp.title) ch.title = sp.title;
+      if (recurSig(t.recur) !== recurSig(sp.recur)) ch.recur = sp.recur;
+      if (JSON.stringify(t.applianceIds || []) !== JSON.stringify(sp.applianceIds)) ch.applianceIds = sp.applianceIds;
+      if (JSON.stringify(t.products || []) !== JSON.stringify(sp.products)) ch.products = sp.products;
+      if ((t.notes || '') !== sp.notes) ch.notes = sp.notes;
+    }
+    if (t.gen !== sp.key) ch.gen = sp.key;
+    if (Object.keys(ch).length) update.push({ t, sp, ch });
+  }
+  for (const [k, t] of byKey) {
+    if (managed(k)) remove.push(t);
+    else if (k === 'home:mop' && t.robotPrevInterval) update.push({ t, sp: { key: k, mopMode: 'normal' }, ch: { interval: t.robotPrevInterval } });
+  }
+  return { add, update, remove, inv };
+}
+function applyRobotDiff(s, d) {
+  const T = today(); const sunFree = s.settings.sundayFree;
+  const gone = new Set(d.remove.map(t => t.id));
+  s.tasks = s.tasks.filter(t => !gone.has(t.id));
+  for (const { t, sp, ch } of d.update) {
+    if (ch.gen) t.gen = ch.gen;
+    if (ch.interval !== undefined) {
+      if (sp.mopMode === 'monthly') { if (!t.robotPrevInterval) t.robotPrevInterval = Number(t.recur.interval) || 1; } else delete t.robotPrevInterval;
+      t.recur = { ...t.recur, interval: ch.interval };
+    }
+    if (ch.title) t.title = ch.title;
+    if (ch.applianceIds) t.applianceIds = [...ch.applianceIds];
+    if (ch.products) t.products = [...ch.products];
+    if (ch.notes !== undefined) t.notes = ch.notes;
+    if (ch.recur) { t.recur = { ...ch.recur }; t.due = firstDue(t.recur, T, sunFree); }
+  }
+  for (const sp of d.add) s.tasks.push(specTask(sp, T, sunFree));
+  for (const [name, category, unit] of d.inv) if (!s.inventory.some(i => norm(i.name) === norm(name))) s.inventory.push({ id: uid(), name, category, kind: 'consumable', qty: null, min: 1, unit, note: '' });
+}
+function openRobotReview(msg = 'Gespeichert') {
+  const d = robotDiff(state);
+  const vis = d.update.filter(u => Object.keys(u.ch).some(k => k !== 'gen'));
+  if (!d.add.length && !vis.length && !d.remove.length) { applyRobotDiff(state, d); save(); closeSheet(); render(); toast(msg); return; }
+  ui.robotDiff = d; ui.robotMsg = msg;
+  const rl = r => recurLabel({ recur: r, sundayOk: false });
+  const what = u => u.ch.recur ? 'neu: ' + rl(u.ch.recur) : u.ch.interval !== undefined ? `neu: alle ${u.ch.interval} Wochen` : u.ch.title ? 'neuer Name' : 'Details aktualisiert';
+  openSheet('Aufgaben anpassen?', `<p class="note" style="margin-top:0">Passend zu den Saugroboter-Einstellungen würde sich dein Plan so ändern. Erledigte Einträge im Verlauf bleiben erhalten.</p>
+    ${d.add.length ? `<h3 class="diff-h">Neu</h3><ul class="diff-list">${d.add.map(sp => `<li>${esc(sp.title)}<span class="faint"> · ${rl(sp.recur)}</span></li>`).join('')}</ul>` : ''}
+    ${vis.length ? `<h3 class="diff-h">Angepasst</h3><ul class="diff-list">${vis.map(u => `<li>${esc(u.ch.title || u.t.title)}<span class="faint"> · ${what(u)}</span></li>`).join('')}</ul>` : ''}
+    ${d.remove.length ? `<h3 class="diff-h">Entfällt</h3><ul class="diff-list">${d.remove.map(t => `<li>${esc(t.title)}</li>`).join('')}</ul>` : ''}
+    <div class="row-actions" style="margin-top:20px"><button class="btn btn-primary" data-a="robotApply">Übernehmen</button><button class="btn btn-ghost" data-a="robotSkip">Aufgaben so lassen</button></div>`);
+}
+
 function reminders() {
   const T = today(); const out = [];
   const overdue = state.tasks.filter(t => isOpen(t) && t.due < T && t.recur.type !== 'daily');
   if (overdue.length) out.push({ icon: 'later', text: `${plural(overdue.length, 'Aufgabe ist', 'Aufgaben sind')} überfällig und wurden in heute übernommen.`, href: '#/heute' });
+  for (const t of state.tasks.filter(t => isOpen(t) && /^robot:.*:(parts|bag)$/.test(t.gen || '') && t.due >= T && diffDays(T, t.due) <= 7)) out.push({ icon: 'robot', text: `${t.title}: ${fmtRel(t.due)}. Ersatz im Haus? Im Aufgabenmenü kommt er auf die Einkaufsliste.`, href: '#/haushalt/geraete' });
   const low = lowStock();
   if (low.length) out.push({ icon: 'basket', text: `${plural(low.length, 'Vorrat', 'Vorräte')} unter Mindestbestand: ${low.slice(0, 3).map(i => i.name).join(', ')}${low.length > 3 ? ' …' : ''}`, href: '#/haushalt/vorraete' });
   const exp = expiringFood(2);
@@ -936,7 +1143,8 @@ function recurLabel(t) {
   const hasWd = r.weekday !== undefined && r.weekday !== null && r.weekday !== '';
   switch (r.type) {
     case 'daily': return sundayAllowed(t) ? 'Täglich' : 'Täglich, Mo–Sa';
-    case 'weekly': return (n > 1 ? `Alle ${n} Wochen` : 'Wöchentlich') + (hasWd ? `, ${WDS[r.weekday]}` : '');
+    case 'weekly': if (Array.isArray(r.days) && r.days.length > 1) return 'Wöchentlich, ' + wdList(r.days);
+      return (n > 1 ? `Alle ${n} Wochen` : 'Wöchentlich') + (hasWd ? `, ${WDS[r.weekday]}` : '');
     case 'monthly': return (n > 1 ? `Alle ${n} Monate` : 'Monatlich') + (hasWd && r.nth ? `, ${r.nth}. ${WDS[r.weekday]}` : '');
     case 'quarterly': return 'Vierteljährlich';
     case 'halfyear': return 'Halbjährlich';
@@ -1080,7 +1288,7 @@ function viewToday() {
   <header class="page-head">
     <p class="eyebrow">${fmtLong(T)}</p>
     <h1 class="display">${greeting()}${name ? `, <em>${esc(name)}</em>` : ''}.</h1>
-    <p class="lede">${lede}</p>
+    <p class="lede">${lede}</p>${robotTodayLine(T)}
     ${totalCount ? `<div class="progress" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
   </header>
   ${banners.join('')}
@@ -1154,7 +1362,7 @@ function viewCalendar() {
     <div class="legend"><span><i style="background:var(--taupe)"></i>Geplant</span><span><i style="background:var(--bronze)"></i>Überfällig</span><span><i style="background:var(--sage)"></i>Erledigt</span></div>
   </header>
   <section class="section"><div class="section-head"><h2 class="h2">${fmtLong(S)}</h2><span class="count">${dayTasks.length ? fmtMin(dayMin) + ' / ' + fmtMin(budgetFor(S)) : ''}</span></div>
-    ${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
+    ${robotTodayLine(S)}${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
     ${dayRows || logRows ? `<ul class="rows">${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
     <div class="row-actions" style="margin-top:14px"><button class="btn btn-soft btn-sm" data-a="newTask" data-date="${S}">${I('plus', 'i-sm')}Aufgabe an diesem Tag</button></div>
   </section>
@@ -1323,12 +1531,20 @@ function hhAppliances() {
   const body = state.appliances.length ? state.appliances.map(a => {
     const ts = applianceTasks(a.id);
     return `<div class="appliance"><div class="section-head" style="margin-bottom:6px"><h3>${esc(a.name)}</h3><button class="icon-btn" data-a="editAppliance" data-id="${a.id}" aria-label="${esc(a.name)} bearbeiten">${I('edit', 'i-sm')}</button></div>
+      ${isRobot(a) ? `<p class="note robot-sum" style="margin:0 0 8px">${esc(robotSummary(a))}${robotArea(a, state.rooms) ? `<br>Fährt in: ${esc(robotArea(a, state.rooms))}` : ''}</p>` : ''}
       ${a.notes ? `<p class="note" style="margin:0 0 8px">${esc(a.notes)}</p>` : ''}
       ${ts.length ? `<ul class="rows">${ts.map(t => `<li class="row"><div class="row-main" data-a="editTask" data-id="${t.id}"><div class="row-title">${esc(t.title)}</div><div class="row-meta">${recurLabel(t)} · nächster Termin ${fmtRel(t.due)}${t.due < T && t.recur.type !== 'daily' ? ' · <span style="color:var(--bronze)">überfällig</span>' : ''}</div></div>
         <button class="btn btn-soft btn-sm" data-a="complete" data-id="${t.id}" data-mode="full">Erledigt</button></li>`).join('')}</ul>` : '<p class="note">Noch keine Pflegeaufgabe verknüpft.</p>'}
       <button class="link-btn" data-a="newTask" data-appliance="${a.id}">Pflegeaufgabe hinzufügen</button></div>`;
   }).join('') : emptyState('tool', 'Keine Geräte', 'Lege Geräte an, um ihre Pflege im Blick zu behalten.');
-  return `<p class="note">Pflegeaufgaben sind normale Aufgaben, die mit einem Gerät verknüpft sind. Sie erscheinen auch in Heute und im Kalender.</p>
+  const robots = state.appliances.filter(isRobot);
+  const st = state.settings;
+  const seg = (k, opts) => `<div class="seg" role="radiogroup">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${st[k] === v}" class="${st[k] === v ? 'on' : ''}" data-a="robotPref" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const robotBox = robots.length ? `<section class="card robot-box"><h3 class="h3">${I('robot', 'i-sm')} Saugroboter im Haushalt</h3>
+    <div class="field"><span class="label">Selbst saugen</span>${seg('robotVacuum', [['corners', 'Nur Ecken'], ['normal', 'Wöchentlich'], ['never', 'Gar nicht']])}</div>
+    ${robots.some(a => a.robot.mop !== 'none') ? `<div class="field"><span class="label">Selbst wischen</span>${seg('robotMop', [['normal', 'Alle 2 Wo.'], ['monthly', 'Alle 4 Wo.'], ['never', 'Gar nicht']])}</div>` : ''}
+    <p class="note" style="margin:0">Räume, in die kein Roboter fährt, bekommen eine eigene Saug-Aufgabe. Fahrtage, Station und Wischen stellst du pro Roboter über ${I('edit', 'i-sm inline-i')} ein.</p></section>` : '';
+  return `<p class="note">Pflegeaufgaben sind normale Aufgaben, die mit einem Gerät verknüpft sind. Sie erscheinen auch in Heute und im Kalender.</p>${robotBox}
     <div class="row-actions" style="margin:18px 0 0"><button class="btn btn-primary btn-sm" data-a="editAppliance">${I('plus', 'i-sm')}Gerät hinzufügen</button></div>${body}`;
 }
 
@@ -1708,8 +1924,8 @@ function taskForm(t, preset = {}) {
     <div class="field"><span class="label">Priorität</span><div class="seg" role="radiogroup" aria-label="Priorität">${[1, 2, 3].map(p => `<label style="flex:1;display:flex"><input type="radio" name="priority" value="${p}" ${x.priority === p ? 'checked' : ''} class="sr"><span class="prio-opt ${x.priority === p ? 'on' : ''}" style="flex:1;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-size:13.5px;cursor:pointer">${PRIORITIES[p]}</span></label>`).join('')}</div></div>
     <div class="grid-2"><div class="field"><label for="tf-rt">Wiederholung</label><select class="input" id="tf-rt" name="recurType" data-ch="recurType">${Object.entries(RECUR_TYPES).map(([k, l]) => `<option value="${k}" ${rt === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><label for="tf-due">${isNew || t.done ? 'Termin' : 'Nächster Termin'}</label><input class="input" id="tf-due" name="due" type="date" value="${esc(x.due)}"><div class="err" data-err="due"></div></div></div>
-    <div class="grid-2 recur-weekly ${rt === 'weekly' ? '' : 'hidden'}"><div class="field"><label for="tf-wd">Wochentag</label><select class="input" id="tf-wd" name="weekday"><option value="">Wie Termin</option>${[1, 2, 3, 4, 5, 6, 0].map(w => `<option value="${w}" ${String(r.weekday) === String(w) && rt === 'weekly' ? 'selected' : ''}>${WD[w]}</option>`).join('')}</select><div class="err" data-err="weekday"></div></div>
-      <div class="field"><label for="tf-iw">Alle … Wochen</label><input class="input" id="tf-iw" name="intervalW" type="number" min="1" max="12" value="${rt === 'weekly' ? r.interval || 1 : 1}"></div></div>
+    <div class="recur-weekly ${rt === 'weekly' ? '' : 'hidden'}"><div class="field"><span class="label">Wochentage</span><div class="chips" id="tf-wds">${[1, 2, 3, 4, 5, 6, 0].map(w => { const on = rt === 'weekly' && (Array.isArray(r.days) && r.days.length > 1 ? r.days.includes(w) : String(r.weekday) === String(w)); return `<label class="chip wd-chip"><input type="checkbox" name="wd" value="${w}" ${on ? 'checked' : ''} aria-label="${WD[w]}">${WDS[w]}</label>`; }).join('')}</div><p class="note">Keiner gewählt: Wochentag des Termins. Mehrere Tage: jede Woche an diesen Tagen.</p><div class="err" data-err="weekday"></div></div>
+      <div class="field"><label for="tf-iw">Alle … Wochen</label><input class="input" id="tf-iw" name="intervalW" type="number" min="1" max="12" value="${rt === 'weekly' ? r.interval || 1 : 1}" style="max-width:140px"></div></div>
     <div class="recur-monthly ${['monthly', 'quarterly', 'halfyear', 'yearly'].includes(rt) ? '' : 'hidden'}">
       <div class="field recur-monthonly ${rt === 'monthly' ? '' : 'hidden'}"><label for="tf-im">Alle … Monate</label><input class="input" id="tf-im" name="intervalM" type="number" min="1" max="12" value="${rt === 'monthly' ? r.interval || 1 : 1}"></div>
       <label class="check-line"><input type="checkbox" name="align" ${hasAlign || isNew ? 'checked' : ''}><span>Gleicher Wochentag im Monat wie der Termin (z. B. 2. Samstag)</span></label></div>
@@ -1733,7 +1949,7 @@ function readTaskForm(f) {
   return {
     id: fd.get('id'), title: String(fd.get('title') || '').trim(), roomId: fd.get('roomId') || null,
     minutes: Number(fd.get('minutes')), minVersion: String(fd.get('minVersion') || '').trim(), priority: Number(fd.get('priority') || 2),
-    recurType: fd.get('recurType'), due: fd.get('due'), weekday: fd.get('weekday'), intervalW: Number(fd.get('intervalW') || 1), intervalM: Number(fd.get('intervalM') || 1),
+    recurType: fd.get('recurType'), due: fd.get('due'), wds: fd.getAll('wd').map(Number), intervalW: Number(fd.get('intervalW') || 1), intervalM: Number(fd.get('intervalM') || 1),
     align: !!fd.get('align'), sundayOk: !!fd.get('sundayOk'),
     products: String(fd.get('products') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 12),
     applianceIds: fd.getAll('app'), notes: String(fd.get('notes') || '').trim()
@@ -1757,6 +1973,7 @@ function taskMenu(id) {
       <button class="sheet-action" data-a="complete" data-id="${t.id}" data-mode="min">${I('feather')}<span>Minimalversion erledigt<small>${dot(fmtMin(Math.min(5, t.minutes)))} Zählt genauso, die Wiederholung läuft weiter.</small></span></button>
       <button class="sheet-action" data-a="postpone" data-id="${t.id}">${I('later')}<span>Auf ${fmtRel(tomorrow) === 'morgen' ? 'morgen' : fmtLong(tomorrow)} verschieben<small>Die Wiederholung bleibt erhalten.</small></span></button>
       <button class="sheet-action" data-a="reschedule" data-id="${t.id}">${I('calendar')}<span>Anderer Termin…</span></button>
+      ${t.products.length ? `<button class="sheet-action" data-a="productsToList" data-id="${t.id}">${I('basket')}<span>Produkte auf die Einkaufsliste<small>${esc(t.products.join(', '))}</small></span></button>` : ''}
       <button class="sheet-action" data-a="editTask" data-id="${t.id}">${I('edit')}<span>Bearbeiten</span></button></div>`}`);
 }
 
@@ -1802,11 +2019,22 @@ function foodSheet(f) {
     <div class="row-actions"><button class="btn btn-primary" type="submit">Speichern</button><button type="button" class="btn btn-ghost" data-a="deleteFood" data-id="${f.id}">${I('trash', 'i-sm')}Löschen</button></div></form>`);
 }
 
+function robotFields(r) {
+  const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+  return `<div class="field"><label for="ap-auto">Wie startet er?</label><select class="input" id="ap-auto" name="r_auto">${opt('auto', 'Automatisch nach Zeitplan', r.auto ? 'auto' : 'manual')}${opt('manual', 'Ich starte ihn selbst', r.auto ? 'auto' : 'manual')}</select></div>
+    <div class="field"><span class="label">Fährt an</span><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="chip wd-chip"><input type="checkbox" name="r_days" value="${d}" ${r.days.includes(d) ? 'checked' : ''}>${WDS[d]}</label>`).join('')}</div><div class="err" data-err="r_days"></div></div>
+    <label class="check-line"><input type="checkbox" name="r_station" ${r.station ? 'checked' : ''}><span>Hat eine Absaugstation</span></label>
+    <div class="field" style="margin-top:12px"><label for="ap-mop">Wischen</label><select class="input" id="ap-mop" name="r_mop">${opt('none', 'Wischt nicht', r.mop)}${opt('manual', 'Wischt, Tank und Pad mache ich', r.mop)}${opt('station', 'Wischt, die Station reinigt die Pads', r.mop)}</select></div>
+    <label class="check-line"><input type="checkbox" name="r_prep" ${r.prep ? 'checked' : ''}><span>Erinnerung: vorher kurz den Boden freiräumen</span></label>
+    ${state.rooms.length ? `<div class="field" style="margin-top:12px"><span class="label">Fährt in diesen Räumen</span><div class="chips">${state.rooms.map(rm => `<label class="chip"><input type="checkbox" name="r_rooms" value="${rm.id}" ${r.roomIds.includes(rm.id) ? 'checked' : ''}>${esc(rm.name)}</label>`).join('')}</div><p class="note">Keine Auswahl heißt: überall. Für nicht gewählte Räume gibt es eine eigene Saug-Aufgabe.</p></div>` : ''}`;
+}
 function applianceSheet(a) {
   openSheet(a ? a.name : 'Neues Gerät', `<form data-f="appliance" novalidate><input type="hidden" name="id" value="${a ? a.id : ''}">
     <div class="field"><label for="ap-name">Name</label><input class="input" id="ap-name" name="name" maxlength="50" value="${a ? esc(a.name) : ''}" data-autofocus><div class="err" data-err="name"></div></div>
     <div class="field"><label for="ap-notes">Notizen</label><textarea class="input" id="ap-notes" name="notes" maxlength="600" placeholder="Modell, Filtertyp, Kaufdatum …">${a ? esc(a.notes) : ''}</textarea></div>
-    <div class="row-actions"><button class="btn btn-primary" type="submit">${a ? 'Speichern' : 'Anlegen'}</button>${a ? `<button type="button" class="btn btn-ghost" data-a="deleteAppliance" data-id="${a.id}">${I('trash', 'i-sm')}Entfernen</button>` : ''}</div></form>`);
+    <label class="check-line"><input type="checkbox" name="isRobot" data-ch="apRobot" ${a && isRobot(a) ? 'checked' : ''}><span>Das ist ein Saugroboter</span></label>
+    <div class="robot-fields ${a && isRobot(a) ? '' : 'hidden'}">${robotFields(a && isRobot(a) ? a.robot : normRobot({ auto: true, days: [1, 3, 5] }))}</div>
+    <div class="row-actions" style="margin-top:18px"><button class="btn btn-primary" type="submit">${a ? 'Speichern' : 'Anlegen'}</button>${a ? `<button type="button" class="btn btn-ghost" data-a="deleteAppliance" data-id="${a.id}">${I('trash', 'i-sm')}Entfernen</button>` : ''}</div></form>`);
 }
 
 function orgSheet(o) {
@@ -1999,7 +2227,8 @@ const actions = {
     const n = applianceTasks(a.id).length;
     confirmSheet(`${a.name} entfernen?`, n ? `${plural(n, 'Pflegeaufgabe bleibt', 'Pflegeaufgaben bleiben')} erhalten, aber ohne Geräteverknüpfung.` : 'Das Gerät wird entfernt.', 'Entfernen', () => {
       state.tasks.forEach(t => { t.applianceIds = (t.applianceIds || []).filter(id => id !== a.id); });
-      state.appliances = state.appliances.filter(x => x.id !== a.id); save(); render(); toast('Gerät entfernt');
+      state.appliances = state.appliances.filter(x => x.id !== a.id); save(); render();
+      if (isRobot(a)) openRobotReview('Gerät entfernt'); else toast('Gerät entfernt');
     });
   },
 
@@ -2064,6 +2293,15 @@ const actions = {
     render();
   },
   feedback: () => openFeedback(),
+  robotApply: () => { const d = ui.robotDiff; ui.robotDiff = null; if (d) { applyRobotDiff(state, d); save(); } closeSheet(); render(); toast(d ? 'Plan angepasst' : (ui.robotMsg || 'Gespeichert')); },
+  robotSkip: () => { ui.robotDiff = null; closeSheet(); render(); toast('Gespeichert. Aufgaben unverändert.'); },
+  robotPref: el => { state.settings[el.dataset.k] = el.dataset.v; save(); render(); openRobotReview('Gespeichert'); },
+  productsToList: el => {
+    const t = taskById(el.dataset.id); if (!t) return;
+    let n = 0; for (const p of t.products) if (addToShopping(p)) n++;
+    save(); closeSheet(); render();
+    toast(n ? `${plural(n, 'Produkt', 'Produkte')} auf der Einkaufsliste` : 'Steht schon auf der Einkaufsliste', n ? { label: 'Ansehen', fn: () => { location.hash = '#/haushalt/lebensmittel'; } } : undefined);
+  },
   resetAll: () => confirmSheet('Alles zurücksetzen?', 'Alle Aufgaben, Verläufe, Vorräte und Einstellungen auf diesem Gerät werden gelöscht. Danach startet die Einrichtung neu. Das lässt sich nicht rückgängig machen. Exportiere vorher ein Backup, wenn du unsicher bist.', 'Endgültig zurücksetzen', () => {
     try { localStorage.removeItem(STORE_KEY); } catch (_) { /* egal */ }
     state = null; ui.chat = []; ui.calDay = null; ui.calMonth = null; onbClear(); applyTheme();
@@ -2073,6 +2311,7 @@ const actions = {
 
 /* ---------- Änderungen (change) ---------- */
 const changes = {
+  apRobot: el => { const box = el.closest('form').querySelector('.robot-fields'); if (box) box.classList.toggle('hidden', !el.checked); },
   importFile: el => {
     const file = el.files && el.files[0]; const form = el.closest('form'); if (!file || !form) return;
     file.text().then(t => { form.data.value = t; el.value = ''; forms[form.dataset.f](form); })
@@ -2135,10 +2374,11 @@ const forms = {
     const recur = { type: v.recurType, interval: 1 };
     if (ok) {
       if (v.recurType === 'weekly') {
-        const wd = v.weekday === '' || v.weekday === null ? dow(due) : Number(v.weekday);
-        if (sundayFree && wd === 0) { setErr(f, 'weekday', 'Sonntag ist frei. Wähle einen anderen Tag oder erlaube Sonntag.'); ok = false; }
-        recur.weekday = wd; recur.interval = clamp(Math.round(v.intervalW) || 1, 1, 12);
-        while (dow(due) !== wd) due = addDays(due, 1);
+        const wds = wdOrder(v.wds.length ? v.wds : [dow(due)]);
+        if (sundayFree && wds.includes(0)) { setErr(f, 'weekday', 'Sonntag ist frei. Wähle einen anderen Tag oder erlaube Sonntag.'); ok = false; }
+        recur.weekday = wds[0]; recur.interval = wds.length > 1 ? 1 : clamp(Math.round(v.intervalW) || 1, 1, 12);
+        if (wds.length > 1) recur.days = wds;
+        for (let k = 0; k < 7 && !wds.includes(dow(due)); k++) due = addDays(due, 1);
       } else if (MONTH_STEP[v.recurType]) {
         if (v.recurType === 'monthly') recur.interval = clamp(Math.round(v.intervalM) || 1, 1, 12);
         if (v.align) { recur.weekday = dow(due); recur.nth = Math.min(5, Math.ceil(parse(due).getDate() / 7)); }
@@ -2219,9 +2459,21 @@ const forms = {
   },
   appliance: f => {
     clearErrs(f); const name = f.name.value.trim(); if (!name) { setErr(f, 'name', 'Bitte einen Namen eingeben.'); return; }
-    if (f.id.value) { const a = state.appliances.find(x => x.id === f.id.value); if (a) Object.assign(a, { name, notes: f.notes.value.trim() }); }
-    else state.appliances.push({ id: 'a-' + uid(), name, notes: f.notes.value.trim() });
-    save(); closeSheet(); render(); toast('Gespeichert');
+    const fd = new FormData(f); const robotOn = !!fd.get('isRobot');
+    let robot = null;
+    if (robotOn) {
+      const days = fd.getAll('r_days').map(Number);
+      if (!days.length) { setErr(f, 'r_days', 'Wähle mindestens einen Tag.'); return; }
+      robot = normRobot({ auto: fd.get('r_auto') === 'auto', days, station: !!fd.get('r_station'), mop: fd.get('r_mop'), prep: !!fd.get('r_prep'), roomIds: fd.getAll('r_rooms') });
+    }
+    let a = f.id.value ? state.appliances.find(x => x.id === f.id.value) : null;
+    const wasRobot = !!(a && isRobot(a));
+    if (a) Object.assign(a, { name, notes: f.notes.value.trim() });
+    else { a = { id: 'a-' + uid(), name, notes: f.notes.value.trim() }; state.appliances.push(a); }
+    if (robot) a.robot = robot; else delete a.robot;
+    save();
+    if (robot || wasRobot) { openRobotReview('Gespeichert'); return; }
+    closeSheet(); render(); toast('Gespeichert');
   },
   org: f => {
     clearErrs(f); const item = f.item.value.trim(); if (!item) { setErr(f, 'item', 'Bitte einen Gegenstand eingeben.'); return; }
@@ -2313,15 +2565,32 @@ const HOTSPOT_DEFS = [
   ['laundrypile', 'Saubere Wäsche, die liegen bleibt', 'Direkt nach dem Trocknen wegräumen.']
 ];
 const EXTRA_DEFS = [['dog', 'Hund'], ['cat', 'Katze'], ['plants', 'Zimmerpflanzen'], ['allergy', 'Allergien', 'Zum Beispiel Hausstaub oder Pollen'], ['kids', 'Kinder im Haushalt']];
-const ONB_STEPS = ['welcome', 'name', 'home', 'rooms', 'time', 'style', 'equipment', 'routines', 'extras', 'hotspots', 'supplies', 'summary'];
+const ONB_STEPS = ['welcome', 'name', 'home', 'rooms', 'time', 'style', 'equipment', 'robot', 'routines', 'extras', 'hotspots', 'supplies', 'summary'];
 
 function onbDefaults() {
   return {
     name: '', household: '1', floors: '1', rooms: { kueche: 1, bad: 1, schlaf: 1, wohn: 1, flur: 1 }, custom: [],
     weekday: '30', saturday: '60', sunday: 'reset', style: 'spread', tidiness: 'ok',
     equipment: ['washer', 'vacuum'], robots: 1, laundry: 'asneeded', laundryDay: '3', bedding: '2', shopDay: '6', trashDay: '',
-    extras: [], hotspots: [], missing: []
+    extras: [], hotspots: [], missing: [],
+    robotAuto: 'auto', robotDays: ['1', '3', '5'], robotStation: 'no', robotMop: 'none', robotSelfMop: 'normal', robotSelfVac: 'corners', robotPrep: 'yes', robotRooms: {}
   };
+}
+const onbStepOn = (id, a) => id !== 'robot' || (a.equipment || []).includes('robot');
+const onbVisible = a => ONB_STEPS.filter(id => onbStepOn(id, a));
+/* Raum-IDs wie im Plan-Generator, damit Roboter-Räume schon vorher gewählt werden können */
+function onbRoomList(a) {
+  const out = [];
+  for (const [k, name] of ROOM_DEFS) { const n = clamp(Number((a.rooms || {})[k]) || 0, 0, 9); for (let i = 1; i <= n; i++) out.push({ id: 'r-' + k + (n > 1 ? i : ''), name: n > 1 ? `${name} ${i}` : name, k }); }
+  (a.custom || []).forEach((c, i) => out.push({ id: 'r-c' + i, name: String(c).slice(0, 40), k: 'custom' }));
+  return out;
+}
+const ROBOT_SKIP_ROOMS = ['treppe', 'balkon', 'garten'];
+function onbRobotRooms(a, i) {
+  const saved = (a.robotRooms || {})[i];
+  if (Array.isArray(saved)) return saved;
+  const robots = clamp(Number(a.robots) || 1, 1, 4);
+  return robots === 1 ? onbRoomList(a).filter(r => !ROBOT_SKIP_ROOMS.includes(r.k)).map(r => r.id) : [];
 }
 
 function startOnboarding(cancelable) {
@@ -2347,7 +2616,9 @@ function buildPlan(a) {
     name: String(a.name || '').trim().slice(0, 40),
     weekdayMinutes: clamp(Number(a.weekday) || 30, 5, 600), saturdayMinutes: clamp(Number(a.saturday) || 0, 0, 600),
     sundayMinutes: sundayMode === 'normal' ? clamp(Number(a.weekday) || 30, 5, 600) : sundayMode === 'reset' ? 5 : 0,
-    sundayFree: sundayMode !== 'normal'
+    sundayFree: sundayMode !== 'normal',
+    robotVacuum: ['corners', 'normal', 'never'].includes(a.robotSelfVac) ? a.robotSelfVac : 'corners',
+    robotMop: ['normal', 'monthly', 'never'].includes(a.robotSelfMop) ? a.robotSelfMop : 'normal'
   });
   const st = s.settings;
 
@@ -2361,7 +2632,7 @@ function buildPlan(a) {
       s.rooms.push({ id, name: n > 1 ? `${name} ${i}` : name, level: ['balkon', 'garten'].includes(k) ? 'Draußen' : k === 'wasch' ? 'Keller / Nebenraum' : 'Wohnung', flooring: '', notes: '', checklist: (CHECK_DEFS[k] || []).map(text => ({ id: uid(), text, done: false })) });
     }
   }
-  for (const c of (a.custom || [])) s.rooms.push({ id: 'r-' + uid(), name: String(c).slice(0, 40), level: 'Wohnung', flooring: '', notes: '', checklist: [] });
+  (a.custom || []).forEach((c, i) => s.rooms.push({ id: 'r-c' + i, name: String(c).slice(0, 40), level: 'Wohnung', flooring: '', notes: '', checklist: [] }));
   const R = k => (rid[k] && rid[k][0]) || null; const has = k => !!rid[k];
   const rname = id => s.rooms.find(r => r.id === id)?.name || '';
 
@@ -2369,7 +2640,15 @@ function buildPlan(a) {
   const appl = {};
   for (const [k, name] of EQUIP_DEFS) {
     if (!eq.has(k) || k === 'mop') continue;
-    if (k === 'robot') { appl.robot = []; for (let i = 1; i <= robots; i++) { const id = 'a-robot' + i; s.appliances.push({ id, name: robots > 1 ? `Saugroboter ${i}` : 'Saugroboter', notes: '' }); appl.robot.push(id); } continue; }
+    if (k === 'robot') {
+      appl.robot = []; const ids = new Set(s.rooms.map(r => r.id));
+      for (let i = 1; i <= robots; i++) {
+        const id = 'a-robot' + i;
+        const robot = normRobot({ auto: a.robotAuto !== 'manual', days: (a.robotDays || []).map(Number), station: a.robotStation === 'yes', mop: a.robotMop, prep: a.robotPrep !== 'no', roomIds: onbRobotRooms(a, i).filter(x => ids.has(x)) });
+        s.appliances.push({ id, name: robots > 1 ? `Saugroboter ${i}` : 'Saugroboter', notes: '', robot }); appl.robot.push(id);
+      }
+      continue;
+    }
     appl[k] = 'a-' + k; s.appliances.push({ id: appl[k], name, notes: '' });
   }
   if (has('kueche')) { appl.fridge = 'a-fridge'; s.appliances.push({ id: 'a-fridge', name: 'Kühlschrank', notes: '' }); }
@@ -2386,7 +2665,6 @@ function buildPlan(a) {
     D('Arbeitsfläche abwischen', R('kueche'), 2, 'Einmal mit Küchenspray drüber.', { products: ['Küchenspray'] });
   }
   if (has('schlaf')) D('Bett machen', R('schlaf'), 1, 'Decke glatt ziehen, fertig.');
-  if (robots) D('Böden freiräumen und Saugroboter starten', null, 2, 'Nur den Hauptraum freiräumen.', { apps: A('robot') });
   if (ex.has('cat')) D('Katzenklo säubern', null, 3, 'Grob ausschaufeln.');
   if (ex.has('kids')) D('Spielzeug gemeinsam wegräumen', R('kinder') || R('wohn'), 5, 'Nur den Boden freimachen.');
   const dailyMin = daily.reduce((x, t) => x + t.minutes, 0);
@@ -2404,11 +2682,9 @@ function buildPlan(a) {
   if (!robots) {
     Wk('Staubsaugen', null, vacMin, 'Nur die Laufwege.', { apps: A('vacuum', 'handheld') });
     if (ex.has('allergy') || ex.has('dog') || ex.has('cat') || big) Wk('Staubsaugen, zweite Runde', null, vacMin, 'Nur die Laufwege.', { apps: A('vacuum', 'handheld'), prio: 1 });
-  } else {
-    Wk('Saugroboter-Pflege', null, 5 * robots, 'Nur die Staubbehälter leeren.', { apps: A('robot'), notes: 'Behälter leeren, Bürsten von Haaren befreien.' });
-    if (eq.has('vacuum') || eq.has('handheld')) Wk('Ecken und Teppiche nachsaugen', null, 10, 'Nur sichtbare Stellen.', { apps: A('vacuum', 'handheld'), interval: 2, prio: 1 });
   }
-  Wk('Böden wischen', null, 15 + 5 * (floors - 1), 'Nur Küche und Bad.', { products: ['Wischmopp', 'Allzweckreiniger'], interval: 2, prio: 1 });
+  const robotMops = robots && a.robotMop && a.robotMop !== 'none';
+  if (!robotMops) Wk('Böden wischen', null, 15 + 5 * (floors - 1), 'Nur Küche und Bad.', { products: ['Wischmopp', 'Allzweckreiniger'], interval: 2, prio: 1 });
   for (const k of ['wohn', 'schlaf', 'buero', 'ess', 'kinder']) for (const id of (rid[k] || [])) Wk(`${rname(id)}: Oberflächen abstauben`, id, 10, 'Nur die sichtbarste Fläche.', { prio: 1, interval: ex.has('allergy') ? 1 : 2, products: ['Mikrofasertücher'] });
   if (has('schlaf')) Wk('Bettwäsche wechseln', R('schlaf'), 10, 'Nur den Kopfkissenbezug.', { interval: ex.has('allergy') ? 1 : clamp(Number(a.bedding) || 2, 1, 4), keep: ex.has('allergy') });
   if (has('bad')) Wk('Handtücher wechseln', R('bad'), 2, 'Nur das Handtuch am Waschbecken.');
@@ -2440,7 +2716,6 @@ function buildPlan(a) {
   if (eq.has('dishwasher')) Lo('monthly', 'Geschirrspüler reinigen', R('kueche'), 10, 'Nur das Sieb ausspülen.', { apps: A('dishwasher') });
   if (eq.has('washer')) Lo('monthly', 'Waschmaschine pflegen', R('wasch'), 10, 'Nur die Gummidichtung auswischen.', { apps: A('washer'), notes: 'Flusensieb, Dichtung, Waschmittelfach, leere Heißwäsche.' });
   if (eq.has('dryer')) Lo('monthly', 'Trocknerfilter gründlich reinigen', R('wasch'), 5, 'Flusensieb ausspülen.', { apps: A('dryer') });
-  if (robots) Lo('monthly', robots > 1 ? 'Filter der Saugroboter reinigen' : 'Filter des Saugroboters reinigen', null, 5 * robots, 'Nur einen Filter ausklopfen.', { apps: A('robot') });
   if (eq.has('microwave')) Lo('monthly', 'Mikrowelle auswischen', R('kueche'), 5, 'Nur den Drehteller.', { apps: A('microwave') });
   if (has('kueche')) Lo('monthly', 'Mülleimer auswaschen', R('kueche'), 10, 'Nur den Restmüll-Eimer.');
   if (has('balkon')) Lo('monthly', 'Balkon fegen und wischen', R('balkon'), 15, 'Einmal grob fegen.');
@@ -2476,7 +2751,16 @@ function buildPlan(a) {
   for (const t of W) if (t.beforeShop && shop) { let d = (shop.day + 6) % 7; for (let k = 0; k < 7 && !days.includes(d); k++) d = (d + 6) % 7; t.day = d; load[d] += eff(t); }
   const flex = W.filter(t => t.day === undefined);
   const capTotal = days.reduce((x, d) => x + budget(d), 0);
-  const rare = L.reduce((x, t) => x + t.minutes / ({ monthly: 4.33, quarterly: 13, halfyear: 26, yearly: 52 }[t.type]), 0);
+  const WEEKS = { monthly: 4.33, quarterly: 13, halfyear: 26, yearly: 52 };
+  let rare = L.reduce((x, t) => x + t.minutes / WEEKS[t.type], 0);
+  // Saugroboter: eigene Aufgaben mit festen Tagen, ihre Zeit wird vorab eingeplant
+  const rob = robots ? robotSpecs(s, { canVac: eq.has('vacuum') || eq.has('handheld'), pets: ex.has('dog') || ex.has('cat') }) : null;
+  if (rob) for (const sp of rob.specs) {
+    const r = sp.recur;
+    if (r.type === 'daily') { for (const d of days) load[d] += sp.minutes; }
+    else if (r.type === 'weekly') { for (const d of (r.days || [r.weekday])) load[d] += sp.minutes / (r.interval || 1); }
+    else rare += sp.minutes / (WEEKS[r.type] * (r.interval || 1));
+  }
   let demand = Object.values(load).reduce((x, v) => x + v, 0) + flex.reduce((x, t) => x + eff(t), 0) + rare;
   const downgraded = [];
   for (let g = 0; g < 30 && demand > capTotal; g++) {
@@ -2549,6 +2833,10 @@ function buildPlan(a) {
   for (const t of daily) s.tasks.push(mk(t, { type: 'daily' }, dailyDue));
   for (const t of W) { let due = firstOnOrAfter(t.day); if (t.phase) due = addDays(due, 7 * t.phase); s.tasks.push(mk(t, { type: 'weekly', weekday: t.day, interval: t.interval }, due)); }
   for (const t of L) s.tasks.push(mk(t, { type: t.type, weekday: bigDay, nth: t.n }, firstNth(bigDay, t.n, t.type === 'monthly' ? null : t.months)));
+  if (rob) {
+    for (const sp of rob.specs) s.tasks.push(specTask(sp, T0, st.sundayFree));
+    for (const [name, category, unit] of rob.inv) s.inventory.push({ id: uid(), name, category, kind: 'consumable', qty: null, min: 1, unit, note: '' });
+  }
 
   // Vorräte: unbekannte Mengen bleiben leer, nur Fehlendes ist 0
   const missing = new Set(a.missing || []);
@@ -2643,6 +2931,26 @@ function onbStepHtml(id) {
       body: `<div class="opts two">${EQUIP_DEFS.map(([k, l]) => onbOpt('equipment', k, l, '', true)).join('')}</div>
         ${a.equipment.includes('robot') ? `<div class="onb-group"><h3>Wie viele Saugroboter?</h3><div class="counter on" style="max-width:280px"><span class="opt-text"><span class="opt-title">Saugroboter</span></span><div class="stepper" role="group" aria-label="Anzahl Saugroboter"><button data-a="onbRobots" data-d="-1" aria-label="Einer weniger" ${a.robots <= 1 ? 'disabled' : ''}>${I('minus', 'i-sm')}</button><output>${a.robots}</output><button data-a="onbRobots" data-d="1" aria-label="Einer mehr" ${a.robots >= 4 ? 'disabled' : ''}>${I('plus', 'i-sm')}</button></div></div></div>` : ''}`
     };
+    case 'robot': {
+      const n = clamp(Number(a.robots) || 1, 1, 4); const pl = n > 1;
+      const hasVac = a.equipment.includes('vacuum') || a.equipment.includes('handheld');
+      const roomList = onbRoomList(a);
+      const days = new Set((a.robotDays || []).map(String));
+      const dayPick = `<div class="day-pick">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="${days.has(String(d)) ? 'on' : ''}" data-a="onbToggle" data-k="robotDays" data-v="${d}" aria-pressed="${days.has(String(d))}" aria-label="${WD[d]}">${WDS[d]}</button>`).join('')}</div>`;
+      const roomPick = i => { const sel = new Set(onbRobotRooms(a, i)); return `<div class="chips">${roomList.map(r => `<button class="chip ${sel.has(r.id) ? 'on' : ''}" data-a="onbRobotRoom" data-i="${i}" data-id="${r.id}" aria-pressed="${sel.has(r.id)}">${esc(r.name)}</button>`).join('')}</div>`; };
+      return {
+        q: pl ? 'Deine Saugroboter' : 'Dein Saugroboter', sub: `Damit die App nur plant, was wirklich bei dir anfällt. Gilt für ${pl ? 'alle Roboter' : 'den Roboter'}; einzeln anpassen kannst du das später unter Haushalt → Geräte.`,
+        body: `<div class="onb-group" style="margin-top:0"><h3>Wie ${pl ? 'starten sie' : 'startet er'}?</h3><div class="opts two">${onbOpt('robotAuto', 'auto', 'Automatisch', 'Nach Zeitplan, ohne mich')}${onbOpt('robotAuto', 'manual', 'Ich starte selbst', 'Per Knopf oder App')}</div></div>
+          <div class="onb-group"><h3>An welchen Tagen ${a.robotAuto === 'manual' ? (pl ? 'sollen sie' : 'soll er') : (pl ? 'fahren sie' : 'fährt er')}?</h3>${dayPick}<div class="err" data-err="onbStep"></div></div>
+          <div class="onb-group"><h3>Absaugstation?</h3><div class="opts two">${onbOpt('robotStation', 'yes', 'Ja', 'Leert den Behälter selbst')}${onbOpt('robotStation', 'no', 'Nein', 'Behälter leere ich')}</div></div>
+          <div class="onb-group"><h3>${pl ? 'Wischen sie' : 'Wischt er'} auch?</h3><div class="opts">${onbOpt('robotMop', 'none', 'Nein, nur saugen')}${onbOpt('robotMop', 'manual', 'Ja, Wassertank und Pad mache ich')}${onbOpt('robotMop', 'station', 'Ja, die Station reinigt die Pads')}</div></div>
+          ${a.robotMop && a.robotMop !== 'none' ? `<div class="onb-group"><h3>Wischst du trotzdem selbst?</h3><div class="opts">${onbOpt('robotSelfMop', 'normal', 'Ja, alle zwei Wochen', 'Gründlicher, wo der Roboter nicht hinkommt')}${onbOpt('robotSelfMop', 'monthly', 'Ab und zu, alle vier Wochen')}${onbOpt('robotSelfMop', 'never', 'Nein, das macht der Roboter')}</div></div>` : ''}
+          ${hasVac ? `<div class="onb-group"><h3>Saugst du trotzdem selbst?</h3><div class="opts">${onbOpt('robotSelfVac', 'corners', 'Nur Ecken und Teppiche', 'Alle zwei Wochen')}${onbOpt('robotSelfVac', 'normal', 'Ja, komplett jede Woche')}${onbOpt('robotSelfVac', 'never', 'Nein, das macht der Roboter')}</div></div>` : ''}
+          <div class="onb-group"><h3>Boden vorher freiräumen?</h3><div class="opts two">${onbOpt('robotPrep', 'yes', 'Ja, erinnere mich', a.robotAuto === 'manual' ? 'Kurz vor dem Starten' : 'Am Abend vorher, 2 Minuten')}${onbOpt('robotPrep', 'no', 'Nicht nötig')}</div></div>
+          <div class="onb-group"><h3>Wo ${pl ? 'fahren sie' : 'fährt er'}?</h3><p class="onb-sub" style="margin:0 0 10px">Räume ohne Roboter bekommen eine eigene Saug-Aufgabe. Keine Auswahl heißt: überall.</p>
+            ${Array.from({ length: n }, (_, k) => `${pl ? `<p class="onb-list" style="margin:14px 0 8px"><strong>Saugroboter ${k + 1}</strong></p>` : ''}${roomPick(k + 1)}`).join('')}</div>`
+      };
+    }
     case 'routines': return {
       q: 'Ein paar Gewohnheiten', sub: 'Feste Tage machen den Plan ruhiger. Wenn es keinen festen Tag gibt, ist das auch in Ordnung.',
       body: `${a.equipment.includes('washer') ? `<div class="onb-group" style="margin-top:0"><h3>Wäsche</h3><div class="opts two">${onbOpt('laundry', 'fixed', 'Fester Waschtag')}${onbOpt('laundry', 'asneeded', 'Wenn die Kleidung ausgeht')}</div>
@@ -2674,7 +2982,7 @@ function onbStepHtml(id) {
         const w = b ? clamp(Math.round(l / b * 100), l ? 8 : 0, 100) : (l ? 100 : 0);
         return `<div class="wday ${active ? '' : 'is-past'}"><span class="wd">${WDS[d]}</span><span class="dn" style="font-size:18px">${active ? l : '–'}</span><span class="bar"><span class="${l > b ? 'full' : ''}" style="width:${w}%"></span></span><span class="mn">${active ? 'von ' + b : 'frei'}</span></div>`;
       }).join('');
-      const perDay = order.map(d => ({ d, items: weekly.filter(t => t.recur.weekday === d) })).filter(x => x.items.length);
+      const perDay = order.map(d => ({ d, items: weekly.filter(t => (Array.isArray(t.recur.days) && t.recur.days.length > 1 ? t.recur.days : [t.recur.weekday]).includes(d)) })).filter(x => x.items.length);
       const overText = info.weekNeed > info.capTotal
         ? `Dein Zuhause braucht im Schnitt etwa ${fmtMin(info.weekNeed)} pro Woche, dein Rahmen sind ${dot(fmtMin(info.capTotal))}`
         : `An ${info.over.map(o => `${WD[o.d]} (+${o.over} Min.)`).join(', ')} reicht die Zeit nicht ganz.`;
@@ -2707,9 +3015,10 @@ function onbStepHtml(id) {
 function viewOnboarding() {
   const o = ui.onb; const id = ONB_STEPS[o.step];
   const s = onbStepHtml(id);
-  const total = ONB_STEPS.length - 2;
-  const pct = Math.round(o.step / (ONB_STEPS.length - 1) * 100);
-  const stepLabel = id === 'welcome' ? '' : id === 'summary' ? 'Vorschau' : `Schritt ${o.step} von ${total}`;
+  const vis = onbVisible(o.ans); const pos = Math.max(0, vis.indexOf(id));
+  const total = vis.length - 2;
+  const pct = Math.round(pos / (vis.length - 1) * 100);
+  const stepLabel = id === 'welcome' ? '' : id === 'summary' ? 'Vorschau' : `Schritt ${pos} von ${total}`;
   const next = id === 'welcome' ? 'Los geht’s' : id === 'summary' ? 'Plan erstellen' : 'Weiter';
   return `<div class="view onb">
     <div class="onb-top">${o.step > 0 ? `<button class="icon-btn" data-a="onbBack" aria-label="Zurück">${I('left')}</button>` : ''}
@@ -2740,10 +3049,13 @@ Object.assign(actions, {
       const n = Object.values(o.ans.rooms).reduce((x, v) => x + Number(v || 0), 0) + o.ans.custom.length;
       if (!n) { const e = $('[data-err="onbStep"]'); if (e) e.textContent = 'Wähle mindestens einen Raum.'; return; }
     }
+    if (id === 'robot' && !(o.ans.robotDays || []).length) { const e = $('[data-err="onbStep"]'); if (e) e.textContent = 'Wähle mindestens einen Tag.'; return; }
     if (id === 'summary') { finishOnboarding(buildPlan(o.ans).state, 'Dein Plan ist fertig. Schön, dass du da bist.'); return; }
-    o.step = Math.min(o.step + 1, ONB_STEPS.length - 1); onbSave(); render();
+    do { o.step = Math.min(o.step + 1, ONB_STEPS.length - 1); } while (!onbStepOn(ONB_STEPS[o.step], o.ans));
+    onbSave(); render();
   },
-  onbBack: () => { const o = ui.onb; if (ONB_STEPS[o.step] === 'name') { const inp = $('[data-in="onbName"]'); if (inp) o.ans.name = inp.value.trim().slice(0, 40); } o.step = Math.max(0, o.step - 1); onbSave(); render(); },
+  onbBack: () => { const o = ui.onb; if (ONB_STEPS[o.step] === 'name') { const inp = $('[data-in="onbName"]'); if (inp) o.ans.name = inp.value.trim().slice(0, 40); } do { o.step = Math.max(0, o.step - 1); } while (o.step > 0 && !onbStepOn(ONB_STEPS[o.step], o.ans)); onbSave(); render(); },
+  onbRobotRoom: el => { const a = ui.onb.ans; const i = el.dataset.i; const cur = new Set(onbRobotRooms(a, i)); if (cur.has(el.dataset.id)) cur.delete(el.dataset.id); else cur.add(el.dataset.id); a.robotRooms = { ...(a.robotRooms || {}), [i]: [...cur] }; onbSave(); render(); },
   onbSet: el => { const a = ui.onb.ans; a[el.dataset.k] = el.dataset.v; if (el.dataset.k === 'sunday' && el.dataset.v !== 'normal') { if (a.laundryDay === '0') a.laundryDay = '6'; } onbSave(); render(); },
   onbToggle: el => { const a = ui.onb.ans; const k = el.dataset.k, v = el.dataset.v; const arr = new Set(a[k] || []); if (arr.has(v)) arr.delete(v); else arr.add(v); a[k] = [...arr]; onbSave(); render(); },
   onbRoomToggle: el => { const r = ui.onb.ans.rooms; const k = el.dataset.k; r[k] = Number(r[k] || 0) ? 0 : 1; onbSave(); render(); },

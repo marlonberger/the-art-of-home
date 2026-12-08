@@ -38,6 +38,7 @@ Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup
 - Die Schriften (Cormorant Garamond, Inter, beide unter SIL Open Font License) sind direkt in `index.html` eingebettet. Die App lädt nichts von fremden Servern.
 - Der Assistent ist regelbasiert, keine KI. Er rechnet nur mit den Daten in der App.
 - Browser-Benachrichtigungen kommen nur, solange die App geöffnet ist oder im Hintergrund läuft.
+- **Saugroboter:** Pro Roboter einstellbar unter Haushalt → Geräte: automatisch oder selbst gestartet, Fahrtage, Absaugstation, Wischen, Erinnerung zum Freiräumen und Räume. Dazu für den Haushalt, ob und wie oft man selbst noch saugt oder wischt. Vor jeder Änderung am Plan zeigt die App, welche Aufgaben neu sind, sich ändern oder entfallen.
 - **Feedback:** Unter Mehr bzw. Einstellungen → „Feedback geben“. Die Nachricht geht über das Teilen-Menü raus, auf Wunsch mit technischen Infos (Version, Gerät, letzte Fehler, keine Haushaltsdaten).
 - **Fehler:** Stürzt die App ab, erscheint statt einer leeren Seite eine Notfall-Seite mit „Neu laden“, „Fehlerbericht senden“ und „Daten sichern“.
 - **Neue Version veröffentlichen:** `APP_VERSION` in `index.html` und `CACHE` in `sw.js` gemeinsam erhöhen.
