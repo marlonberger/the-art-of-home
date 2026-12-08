@@ -168,6 +168,25 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+.g-tools{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
+.g-cat{margin-top:12px}
+.row.g-row{padding:2px 4px;min-height:46px}
+.row.g-row .check-line{min-height:42px}
+.g-cat-head{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3);padding:6px 2px 2px}
+.g-row.is-done .row-title{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--stone)}
+.recent-chip{color:var(--text)}
+.recent-chip .i{color:var(--sage)}
+.cat-chip{cursor:pointer;position:relative}
+.cat-chip input{position:absolute;opacity:0;pointer-events:none}
+.cat-chip:has(input:checked){background:var(--text);color:var(--bg)}
+.cat-chip:focus-within{outline:2px solid var(--sage);outline-offset:2px}
+.shop-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.shop-head strong{font-family:var(--serif);font-size:26px;font-weight:500}
+.shop-progress{max-width:none;margin:14px 0 6px}
+.shop-list .row.g-row{min-height:58px;padding:6px 4px}
+.shop-list .row-title{font-size:18px}
+.shop-list .check-line input{width:26px;height:26px}
+.shop-list .g-cat-head{font-size:12px;padding-top:14px}
 .routine{list-style:none;margin:0;padding:6px 6px 6px 4px}
 .r-item{display:flex;align-items:center;gap:4px;min-height:46px;padding:0 10px 0 0}
 .r-item + .r-item{border-top:1px solid color-mix(in srgb,var(--text) 6%,transparent)}
@@ -552,7 +571,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '13'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '14'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -711,6 +730,48 @@ function parseLaundry(text) {
   }
   return out;
 }
+/* ---------- Einkaufsliste: Kategorien in Laufreihenfolge ---------- */
+// Schlüssel mit ^ müssen am Wortanfang stehen (damit „Reis“ nicht als „Eis“ gilt)
+const GROC_CATS = [
+  ['obst', 'Obst & Gemüse'], ['brot', 'Brot & Backwaren'], ['kuehl', 'Kühlregal'], ['fleisch', 'Fleisch & Fisch'],
+  ['vorrat', 'Vorrat & Konserven'], ['tk', 'Tiefkühl'], ['getraenke', 'Getränke'], ['drogerie', 'Drogerie & Haushalt'], ['misc', 'Sonstiges']
+];
+const GROC_CAT_LABEL = Object.fromEntries(GROC_CATS);
+const GROC_KEYS = [ // Prüfreihenfolge: Spezielles zuerst
+  ['tk', ['^tk', 'tiefkuehl', 'tiefgekuehl', 'pizza', '^eis', 'speiseeis', 'pommes', 'fischstaebchen', 'gefroren']],
+  ['getraenke', ['wasser', 'saft', 'cola', 'limo', 'bier', 'wein', 'sekt', 'sprudel', 'schorle', 'eistee', 'energy', 'getraenk', 'smoothie']],
+  ['drogerie', ['spuelmittel', 'spuelmaschin', 'tabs', 'waschmittel', 'weichspueler', 'klopapier', 'toilettenpapier', 'kuechenrolle', 'taschentuecher', 'zahnpasta', 'zahncreme', 'zahnbuerste', 'shampoo', 'duschgel', 'seife', '^deo', 'sonnencreme', 'handcreme', 'rasier', 'muellbeutel', 'muelltueten', 'reiniger', 'schwamm', 'putzmittel', 'alufolie', 'frischhalte', 'backpapier', 'batterie', 'gluehbirne', 'windel', 'binden', 'tampon', 'wattepad', 'pflaster', 'entkalker', 'feuchttuecher', 'katzenstreu', 'futter', 'streu', 'kerzen', 'staubbeutel', 'ersatzfilter', 'seitenbuerste', 'mikrofaser', 'glasreiniger', 'allzweck', 'wischmopp']],
+  ['fleisch', ['fleisch', '^hack', 'haehnchen', 'huhn', 'pute', '^rind', 'schwein', 'steak', 'schnitzel', 'bratwurst', 'lachs', 'fisch', 'thunfisch', 'garnele', 'speck', 'gulasch', 'filet']],
+  ['brot', ['brot', 'broetchen', 'toast', 'baguette', 'croissant', 'brezel', 'laugen', 'knaecke', 'wrap', 'tortilla', 'kuchen', 'semmel']],
+  ['kuehl', ['milch', 'kaese', 'joghurt', 'jogurt', 'quark', 'butter', 'sahne', 'schmand', '^eier', '^ei$', 'frischkaese', 'mozzarella', 'feta', 'parmesan', 'margarine', 'pudding', 'skyr', 'kefir', 'tofu', 'aufschnitt', 'salami', 'schinken', 'wurst', 'creme fraiche', 'hummus']],
+  ['vorrat', ['nudel', 'pasta', 'spaghetti', '^reis', 'mehl', 'zucker', '^salz', 'pfeffer', 'oel', 'essig', 'gewuerz', 'bruehe', 'konserve', 'dose', 'tomatenmark', 'passierte', 'sosse', 'sauce', 'ketchup', 'senf', 'mayo', 'honig', 'marmelade', 'nutella', 'muesli', 'haferflocken', 'cornflakes', 'kaffee', '^tee', 'kraeutertee', 'kakao', 'linsen', 'bohnen', 'kichererbsen', 'backpulver', 'hefe', 'schoko', 'chips', 'kekse', 'nuesse', 'mandeln', 'snack', 'gummi', 'cracker', 'oliven']],
+  ['obst', ['apfel', 'aepfel', 'banane', 'birne', 'orange', 'zitrone', 'limette', 'mandarine', 'traube', 'beere', 'kiwi', 'mango', 'ananas', 'melone', 'pfirsich', 'tomate', 'gurke', 'paprika', 'zwiebel', 'knoblauch', 'kartoffel', 'moehre', 'karotte', 'salat', 'spinat', 'brokkoli', 'blumenkohl', 'zucchini', 'aubergine', 'pilz', 'champignon', 'lauch', 'porree', 'sellerie', 'kohl', 'avocado', 'ingwer', 'kraeuter', 'petersilie', 'basilikum', 'schnittlauch', 'radieschen', 'rucola', 'obst', 'gemuese', 'kuerbis', 'spargel', 'feldsalat']]
+].map(([cat, keys]) => [cat, keys.map(k => k.startsWith('^') ? new RegExp('(?:^|[\\s-])' + k.slice(1).replace('$', '') + (k.endsWith('$') ? '(?:$|[\\s-])' : '')) : k)]);
+function groceryCat(name) {
+  const n = norm(name).trim();
+  const learned = state && state.meta.grocCats && state.meta.grocCats[n];
+  if (learned && GROC_CAT_LABEL[learned]) return learned;
+  for (const [cat, keys] of GROC_KEYS) if (keys.some(k => typeof k === 'string' ? n.includes(k) : k.test(n))) return cat;
+  return 'misc';
+}
+const grocCatOf = g => GROC_CAT_LABEL[g.cat] ? g.cat : groceryCat(g.name);
+function pushRecent(g) {
+  const r = state.groceries.recent; const n = norm(g.name);
+  const i = r.findIndex(x => norm(x.name) === n); if (i > -1) r.splice(i, 1);
+  r.unshift({ name: g.name, cat: grocCatOf(g) }); if (r.length > 30) r.length = 30;
+}
+function shoppingText() {
+  const open = state.groceries.list.filter(g => !g.done);
+  return 'Einkaufsliste\n' + GROC_CATS.map(([k, l]) => { const its = open.filter(g => grocCatOf(g) === k); return its.length ? `\n${l}\n${its.map(g => `– ${g.name}${g.qty ? ` (${g.qty})` : ''}`).join('\n')}` : ''; }).join('');
+}
+let wakeLock = null;
+async function setWakeLock(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (_) { wakeLock = null; }
+}
+
 /* ---------- Einkaufsliste per Diktat ---------- */
 const SHOP_STOP = new Set(['ich', 'wir', 'du', 'man', 'brauche', 'brauchen', 'brauch', 'braucht', 'muss', 'muessen', 'musst', 'sollte', 'sollten', 'will', 'moechte', 'wuerde', 'kaufen', 'holen', 'besorgen', 'einkaufen', 'mitbringen', 'mitnehmen',
   'noch', 'auch', 'bitte', 'mal', 'nochmal', 'wieder', 'unbedingt', 'dringend', 'heute', 'morgen', 'gleich', 'jetzt', 'endlich', 'mehr', 'neue', 'neuen', 'neues', 'neuer', 'frisch', 'etwas', 'bisschen', 'paar',
@@ -774,7 +835,7 @@ function defaults() {
     settings: { name: '', weekdayMinutes: 30, saturdayMinutes: 90, sundayMinutes: 5, reminderTime: '18:00', notify: false, theme: 'auto', sundayFree: true, robotVacuum: 'corners', robotMop: 'normal' },
     meta: { created: today(), lastNotified: '' },
     rooms: [], tasks: [], log: [], laundry: [], inventory: [], appliances: [], organize: [], templates: [], consumption: [],
-    groceries: { list: [], stock: [] },
+    groceries: { list: [], stock: [], recent: [] },
     lightDays: {}
   };
 }
@@ -787,7 +848,8 @@ function normalize(s) {
   out.meta = { ...d.meta, ...(s.meta && typeof s.meta === 'object' ? s.meta : {}) };
   for (const k of ['rooms', 'tasks', 'log', 'laundry', 'inventory', 'appliances', 'organize', 'templates', 'consumption']) if (!Array.isArray(out[k])) out[k] = [];
   const g = s.groceries && typeof s.groceries === 'object' ? s.groceries : {};
-  out.groceries = { list: Array.isArray(g.list) ? g.list : [], stock: Array.isArray(g.stock) ? g.stock : [] };
+  out.groceries = { list: Array.isArray(g.list) ? g.list : [], stock: Array.isArray(g.stock) ? g.stock : [], recent: Array.isArray(g.recent) ? g.recent.filter(x => x && x.name).slice(0, 30) : [] };
+  if (!out.meta.grocCats || typeof out.meta.grocCats !== 'object') out.meta.grocCats = {};
   out.lightDays = s.lightDays && typeof s.lightDays === 'object' ? s.lightDays : {};
   out.rooms = out.rooms.filter(r => r && r.id && r.name).map(r => ({ level: LEVELS[0], flooring: '', notes: '', checklist: [], ...r, checklist: Array.isArray(r.checklist) ? r.checklist : [] }));
   out.tasks = out.tasks.filter(t => t && t.id && t.title).map(t => {
@@ -1632,26 +1694,56 @@ function hhInventory() {
     ${low.length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">${plural(low.length, 'fehlender Vorrat', 'fehlende Vorräte')} auf die Einkaufsliste</button>` : ''}</div>${body}`;
 }
 
+function groceryList() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const list = state.groceries.list;
+  const open = list.filter(g => !g.done), done = list.filter(g => g.done);
+  const shop = !!ui.shopMode && list.length > 0;
+  const row = g => `<li class="row g-row ${g.done ? 'is-done' : ''}"><label class="check-line row-main"><input type="checkbox" data-ch="grocToggle" data-id="${g.id}" ${g.done ? 'checked' : ''}><span><span class="row-title">${esc(g.name)}</span>${g.qty ? `<span class="row-meta" style="display:block">${esc(g.qty)}</span>` : ''}</span></label>
+    ${shop ? '' : `<button class="icon-btn" data-a="grocEdit" data-id="${g.id}" aria-label="${esc(g.name)} bearbeiten">${I('dots', 'i-sm')}</button>`}</li>`;
+  const groups = GROC_CATS.map(([k, l]) => ({ k, l, items: [...open.filter(g => grocCatOf(g) === k), ...done.filter(g => grocCatOf(g) === k)] })).filter(x => x.items.length);
+  const listHtml = groups.map(x => `<div class="g-cat"><div class="g-cat-head"><span>${x.l}</span><span>${x.items.filter(g => !g.done).length || '✓'}</span></div><ul class="rows">${x.items.map(row).join('')}</ul></div>`).join('');
+  const openNames = new Set(open.map(g => norm(g.name)));
+  const recent = state.groceries.recent.filter(r => !openNames.has(norm(r.name))).slice(0, ui.recentAll ? 30 : 12);
+  const recentHtml = recent.length ? `<section class="section"><div class="section-head"><h2 class="h2">Zuletzt gekauft</h2><span class="count">antippen zum Hinzufügen</span></div>
+    <div class="chips">${recent.map(r => `<button class="chip recent-chip" data-a="grocRecent" data-name="${esc(r.name)}" data-cat="${esc(r.cat || '')}">${I('plus', 'i-sm')}${esc(r.name)}</button>`).join('')}</div>
+    ${state.groceries.recent.filter(r => !openNames.has(norm(r.name))).length > 12 ? `<button class="link-btn" data-a="recentAll">${ui.recentAll ? 'Weniger' : 'Alle anzeigen'}</button>` : ''}</section>` : '';
+  if (shop) {
+    const total = list.length, got = done.length;
+    return `<div class="shop-head"><div><p class="eyebrow" style="margin:0 0 4px">Einkaufsmodus</p><strong>${got} von ${total}</strong> im Wagen</div><button class="btn btn-primary btn-sm" data-a="shopDone">Fertig</button></div>
+      <div class="progress shop-progress" aria-hidden="true"><span style="width:${total ? Math.round(got / total * 100) : 0}%"></span></div>
+      <div class="shop-list">${listHtml}</div>
+      <form class="inline-form" data-f="grocAdd" novalidate style="margin-top:22px"><input class="input" name="name" maxlength="60" placeholder="Etwas vergessen?" aria-label="Artikel"><input type="hidden" name="qty" value=""><button class="btn btn-soft" type="submit" aria-label="Hinzufügen">${I('plus', 'i-sm')}</button></form>
+      <div class="err" data-err="grocName"></div>
+      <p class="note" style="margin-top:14px">${navigator.wakeLock ? 'Der Bildschirm bleibt an, solange der Einkaufsmodus läuft.' : 'Tipp: Abgehaktes rutscht ans Ende der Kategorie.'}</p>`;
+  }
+  return `<form class="inline-form" data-f="grocAdd" novalidate><input class="input" name="name" maxlength="120" placeholder="Was fehlt?" aria-label="Artikel"><input class="input" name="qty" maxlength="20" placeholder="Menge" aria-label="Menge" style="max-width:110px"><button class="btn btn-primary" type="submit" aria-label="Hinzufügen">${I('plus', 'i-sm')}</button></form>
+    <div class="err" data-err="grocName"></div>
+    ${ui.grocDictate ? `<form class="panel" data-f="grocParse" novalidate style="margin:14px 0 4px">
+      <div class="field" style="margin-bottom:10px"><label for="gl-text">Was brauchst du?</label>
+      <textarea class="input" id="gl-text" name="text" rows="2" maxlength="800" style="min-height:76px" placeholder="z. B. „Zwei Liter Milch, Brot, sechs Eier und Spülmittel“"></textarea>
+      <span class="hint">Sprich einfach drauflos${SR ? '' : ' über das Mikrofon deiner Tastatur'}. Komma oder „und“ trennt die Artikel, Mengen wie „zwei Liter“ werden erkannt.</span>
+      <div class="err" data-err="grocParse"></div></div>
+      <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Auf die Liste</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic" data-ta="gl-text">${I('mic', 'i-sm')}Sprechen</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-a="grocDictate">Schließen</button></div></form>` : ''}
+    <div class="row-actions" style="margin:12px 0">${ui.grocDictate ? '' : `<button class="btn btn-soft btn-sm" data-a="grocDictate">${I('mic', 'i-sm')}Mehrere einsprechen</button>`}${lowStock().length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">Fehlende Vorräte übernehmen</button>` : ''}</div>
+    ${list.length ? `<div class="g-tools">${open.length ? `<button class="btn btn-primary btn-sm" data-a="shopStart">${I('basket', 'i-sm')}Einkaufen</button><button class="btn btn-ghost btn-sm" data-a="grocShare">${I('share', 'i-sm')}Teilen</button>` : ''}${done.length ? `<button class="btn btn-ghost btn-sm" data-a="grocClear">Erledigte entfernen</button>` : ''}</div>${listHtml}`
+      : emptyState('basket', 'Die Liste ist leer', recent.length ? 'Tippe unten auf etwas, das du zuletzt gekauft hast, oder trag Neues oben ein.' : 'Trag oben ein, was fehlt, oder sprich mehrere Artikel auf einmal ein.')}
+    ${recentHtml}`;
+}
+function grocerySheet(g) {
+  const cur = grocCatOf(g);
+  openSheet(g.name, `<form data-f="grocEdit" novalidate><input type="hidden" name="id" value="${g.id}">
+    <div class="grid-2"><div class="field"><label for="ge-name">Artikel</label><input class="input" id="ge-name" name="name" maxlength="60" value="${esc(g.name)}"><div class="err" data-err="name"></div></div>
+    <div class="field"><label for="ge-qty">Menge</label><input class="input" id="ge-qty" name="qty" maxlength="20" value="${esc(g.qty || '')}" placeholder="optional"></div></div>
+    <div class="field"><span class="label">Kategorie</span><div class="chips">${GROC_CATS.map(([k, l]) => `<label class="chip cat-chip"><input type="radio" name="cat" value="${k}" ${k === cur ? 'checked' : ''}>${l}</label>`).join('')}</div>
+    <p class="note">Die App merkt sich die Kategorie für das nächste Mal.</p></div>
+    <div class="row-actions" style="margin-top:14px"><button class="btn btn-primary" type="submit">Speichern</button><button type="button" class="btn btn-ghost" data-a="grocDelete" data-id="${g.id}">${I('trash', 'i-sm')}Löschen</button></div></form>`);
+}
 function hhGroceries() {
   const tab = ['list', 'fridge', 'freezer', 'pantry'].includes(ui.groceryTab) ? ui.groceryTab : 'list';
-  const seg = `<div class="seg seg-fit" style="margin-bottom:22px">${[['list', 'Liste'], ['fridge', 'Kühlschrank'], ['freezer', 'Gefrierfach'], ['pantry', 'Vorrat']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-a="grocTab" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
-  if (tab === 'list') {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const list = state.groceries.list;
-    const open = list.filter(g => !g.done), done = list.filter(g => g.done);
-    const row = g => `<li class="row ${g.done ? 'is-done' : ''}"><label class="check-line row-main"><input type="checkbox" data-ch="grocToggle" data-id="${g.id}" ${g.done ? 'checked' : ''}><span><span class="row-title" style="${g.done ? 'color:var(--text-3);text-decoration:line-through' : ''}">${esc(g.name)}</span>${g.qty ? `<span class="row-meta" style="display:block">${esc(g.qty)}</span>` : ''}</span></label>
-      <button class="icon-btn" data-a="grocDelete" data-id="${g.id}" aria-label="${esc(g.name)} löschen">${I('x', 'i-sm')}</button></li>`;
-    return seg + `<form class="inline-form" data-f="grocAdd" novalidate><input class="input" name="name" maxlength="60" placeholder="Was fehlt?" aria-label="Artikel"><input class="input" name="qty" maxlength="20" placeholder="Menge" aria-label="Menge" style="max-width:110px"><button class="btn btn-primary" type="submit" aria-label="Hinzufügen">${I('plus', 'i-sm')}</button></form>
-      <div class="err" data-err="grocName"></div>
-      ${ui.grocDictate ? `<form class="panel" data-f="grocParse" novalidate style="margin:14px 0 4px">
-        <div class="field" style="margin-bottom:10px"><label for="gl-text">Was brauchst du?</label>
-        <textarea class="input" id="gl-text" name="text" rows="2" maxlength="800" style="min-height:76px" placeholder="z. B. „Zwei Liter Milch, Brot, sechs Eier und Spülmittel“"></textarea>
-        <span class="hint">Sprich einfach drauflos${SR ? '' : ' über das Mikrofon deiner Tastatur'}. Komma oder „und“ trennt die Artikel, Mengen wie „zwei Liter“ werden erkannt.</span>
-        <div class="err" data-err="grocParse"></div></div>
-        <div class="row-actions"><button class="btn btn-primary btn-sm" type="submit">Auf die Liste</button>${SR ? `<button type="button" class="btn btn-soft btn-sm" data-a="laundryMic" data-ta="gl-text">${I('mic', 'i-sm')}Sprechen</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-a="grocDictate">Schließen</button></div></form>` : ''}
-      <div class="row-actions" style="margin:12px 0">${ui.grocDictate ? '' : `<button class="btn btn-soft btn-sm" data-a="grocDictate">${I('mic', 'i-sm')}Mehrere einsprechen</button>`}${lowStock().length ? `<button class="btn btn-soft btn-sm" data-a="lowToList">Fehlende Vorräte übernehmen</button>` : ''}${done.length ? `<button class="btn btn-ghost btn-sm" data-a="grocClear">Erledigte entfernen</button>` : ''}</div>
-      ${list.length ? `<ul class="rows">${open.map(row).join('')}${done.map(row).join('')}</ul>` : emptyState('basket', 'Die Liste ist leer', 'Für den Wocheneinkauf am Samstag. Fehlende Vorräte kannst du mit einem Klick übernehmen.')}`;
-  }
+  if (ui.shopMode && (ui.groceryTab !== 'list' || !state.groceries.list.length)) { ui.shopMode = false; setWakeLock(false); }
+  const seg = ui.shopMode ? '' : `<div class="seg seg-fit" style="margin-bottom:22px">${[['list', 'Liste'], ['fridge', 'Kühlschrank'], ['freezer', 'Gefrierfach'], ['pantry', 'Vorrat']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-a="grocTab" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
+  if (tab === 'list') return seg + groceryList();
   const items = state.groceries.stock.filter(f => f.place === tab).sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999'));
   const T = today();
   const expTag = f => {
@@ -2206,10 +2298,14 @@ function templatesSheet() {
 /* =====================================================================
    Aktionen
    ===================================================================== */
-function addToShopping(name, qty = '', sourceId = null, addQty = 0) {
+function addToShopping(name, qty = '', sourceId = null, addQty = 0, cat = '') {
   const exists = state.groceries.list.find(g => !g.done && norm(g.name) === norm(name));
   if (exists) return false;
-  state.groceries.list.push({ id: uid(), name, qty, done: false, sourceId, addQty });
+  // Gleichnamiger Vorrat mit bekannter Menge? Dann beim Abhaken den Bestand erhöhen
+  if (!sourceId) { const inv = state.inventory.find(i => norm(i.name) === norm(name) && i.qty !== null && i.qty !== ''); if (inv) { sourceId = inv.id; addQty = parseInt(qty, 10) || 1; } }
+  // Bereits abgehakter gleicher Artikel wird ersetzt statt doppelt zu stehen
+  state.groceries.list = state.groceries.list.filter(g => !(g.done && norm(g.name) === norm(name)));
+  state.groceries.list.push({ id: uid(), name, qty, done: false, sourceId, addQty, cat: GROC_CAT_LABEL[cat] ? cat : groceryCat(name) });
   return true;
 }
 function addShoppingItems(items) {
@@ -2371,7 +2467,18 @@ const actions = {
   lowToList: () => { lowToList(); render(); },
 
   grocTab: el => { ui.groceryTab = el.dataset.tab; render(); },
-  grocDelete: el => { const g = state.groceries.list.find(x => x.id === el.dataset.id); if (!g) return; state.groceries.list = state.groceries.list.filter(x => x.id !== g.id); save(); render(); toast('Entfernt', { label: 'Rückgängig', fn: () => { state.groceries.list.push(g); save(); render(); } }); },
+  grocDelete: el => { const g = state.groceries.list.find(x => x.id === el.dataset.id); if (!g) return; state.groceries.list = state.groceries.list.filter(x => x.id !== g.id); save(); if (el.closest('#sheet')) closeSheet(); render(); toast('Entfernt', { label: 'Rückgängig', fn: () => { state.groceries.list.push(g); save(); render(); } }); },
+  grocEdit: el => { const g = state.groceries.list.find(x => x.id === el.dataset.id); if (g) grocerySheet(g); },
+  grocRecent: el => { if (addToShopping(el.dataset.name, '', null, 0, el.dataset.cat)) { save(); render(); toast(`${el.dataset.name} steht wieder drauf`); } },
+  recentAll: () => { ui.recentAll = !ui.recentAll; render(); },
+  grocShare: () => shareOrCopy(shoppingText(), { shared: 'Liste geteilt', copied: 'Liste kopiert. Füge sie in eine Nachricht ein.' }),
+  shopStart: () => { ui.shopMode = true; setWakeLock(true); render(); window.scrollTo({ top: 0, behavior: 'instant' }); },
+  shopDone: () => {
+    const before = state.groceries.list.slice(); const n = before.filter(g => g.done).length;
+    state.groceries.list = state.groceries.list.filter(g => !g.done);
+    ui.shopMode = false; setWakeLock(false); save(); render();
+    toast(n ? `Einkauf erledigt · ${plural(n, 'Artikel', 'Artikel')} abgehakt` : 'Einkaufsmodus beendet', n ? { label: 'Rückgängig', fn: () => { state.groceries.list = before; save(); render(); } } : undefined);
+  },
   grocClear: () => { state.groceries.list = state.groceries.list.filter(g => !g.done); save(); render(); toast('Erledigte entfernt'); },
   foodUsed: el => {
     const f = state.groceries.stock.find(x => x.id === el.dataset.id); if (!f) return;
@@ -2508,6 +2615,7 @@ const changes = {
   grocToggle: el => {
     const g = state.groceries.list.find(x => x.id === el.dataset.id); if (!g) return;
     g.done = el.checked;
+    if (g.done) pushRecent(g);
     const i = g.sourceId ? state.inventory.find(x => x.id === g.sourceId) : null;
     let msg = '';
     if (i && i.qty !== null && i.qty !== '') {
@@ -2606,6 +2714,14 @@ const forms = {
     if (!qty && /[,;]/.test(name)) { addShoppingItems(parseShopping(name, false)); return; }
     if (!addToShopping(name, qty)) { err.textContent = 'Steht schon auf der Liste.'; f.name.classList.add('invalid'); return; }
     save(); render(); const inp = $('form[data-f="grocAdd"] input[name="name"]'); if (inp) inp.focus();
+  },
+  grocEdit: f => {
+    clearErrs(f); const g = state.groceries.list.find(x => x.id === f.id.value); if (!g) { closeSheet(); return; }
+    const name = f.name.value.trim(); if (!name) { setErr(f, 'name', 'Bitte einen Namen eingeben.'); return; }
+    const cat = (f.querySelector('input[name="cat"]:checked') || {}).value || grocCatOf(g);
+    if (cat !== grocCatOf(g) || norm(name) !== norm(g.name)) state.meta.grocCats[norm(name).trim()] = cat;
+    Object.assign(g, { name, qty: f.qty.value.trim(), cat });
+    save(); closeSheet(); render(); toast('Gespeichert');
   },
   grocParse: f => {
     const text = f.text.value.trim(); const err = f.querySelector('[data-err="grocParse"]');
@@ -3409,7 +3525,8 @@ document.addEventListener('pointerdown', e => {
   if (h && h !== location.hash) { $$('.bottom-nav a, .side-link').forEach(x => x.classList.toggle('active', x === a)); location.hash = h; }
 });
 window.addEventListener('storage', e => { if (e.key === STORE_KEY && e.newValue) { try { state = normalize(JSON.parse(e.newValue)); applyTheme(); if (!sheetOpen()) render(); } catch (_) { /* egal */ } } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (ui.shopMode) setWakeLock(true); } });
+window.addEventListener('hashchange', () => { if (ui.shopMode && !/^#\/haushalt\/lebensmittel/.test(location.hash)) { ui.shopMode = false; setWakeLock(false); } });
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!state || state.settings.theme === 'auto') applyTheme(); }); } catch (_) { /* ältere Browser */ }
 
 /* ---------- Start ---------- */
