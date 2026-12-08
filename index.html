@@ -168,6 +168,16 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+#main .task{touch-action:pan-y}
+#main .task > *{transform:translateX(var(--dx,0px));transition:transform .22s var(--ease)}
+#main .task.swiping > *{transition:none}
+#main .task::before{content:"";position:absolute;inset:3px;border-radius:var(--r);display:flex;align-items:center;padding:0 18px;font-size:13px;font-weight:500;letter-spacing:.02em;opacity:0;pointer-events:none;transition:opacity .15s,background .15s,color .15s}
+#main .task.sw-right::before{content:"✓  Erledigt";opacity:1;justify-content:flex-start;background:var(--sage-soft);color:var(--sage-ink)}
+#main .task.sw-left::before{content:"Auf morgen  →";opacity:1;justify-content:flex-end;background:var(--bronze-soft);color:var(--bronze)}
+#main .task.sw-armed.sw-right::before{background:var(--sage);color:#fff;font-weight:600}
+#main .task.sw-armed.sw-left::before{background:var(--bronze);color:#fff;font-weight:600}
+#main .tasks{overflow:hidden}
+.swipe-hint{margin:-4px 0 12px}
 .g-tools{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
 .g-cat{margin-top:12px}
 .row.g-row{padding:2px 4px;min-height:46px}
@@ -571,7 +581,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '17'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '18'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1511,6 +1521,7 @@ function viewToday() {
           ${p.sundayRest ? '' : `<span class="toggle-row"><span>Leichter Tag</span><button class="switch" role="switch" aria-checked="${p.light}" aria-label="Leichter Tag: nur Minimalversionen" data-a="toggleLight"></button></span>`}
         </div>
         ${p.light ? '<p class="note" style="margin:-4px 0 14px">Leichter Tag: Jede Aufgabe nur in der 5-Minuten-Version.</p>' : ''}
+        ${!state.meta.swiped && focusItems.length && matchMedia('(pointer:coarse)').matches ? '<p class="note swipe-hint">Tipp: Nach rechts wischen erledigt, nach links verschiebt auf morgen.</p>' : ''}
         ${focusList}${waiting}
       </section>
       ${extra}
@@ -2005,6 +2016,31 @@ function answer(intent) {
 }
 
 /* ---------- Einstellungen ---------- */
+/* Rhythmus der Aufgaben, bei denen jeder anders tickt – auch nach der Einrichtung änderbar */
+const RHYTHM_DEFS = [
+  { key: 'win', label: 'Fenster putzen', match: t => t.title === 'Fenster putzen', opts: [['w2', 'Alle 2 Wochen'], ['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']] },
+  { key: 'mop', label: 'Böden wischen', match: t => t.title === 'Böden wischen', opts: [['w1', 'Jede Woche'], ['w2', 'Alle 2 Wochen'], ['w4', 'Alle 4 Wochen']] },
+  { key: 'bed', label: 'Bettwäsche wechseln', match: t => t.title === 'Bettwäsche wechseln', opts: [['w1', 'Jede Woche'], ['w2', 'Alle 2 Wochen'], ['w4', 'Alle 4 Wochen']] },
+  { key: 'fridge', label: 'Kühlschrank gründlich reinigen', match: t => t.title === 'Kühlschrank gründlich reinigen', opts: [['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']] },
+  { key: 'oven', label: 'Backofen reinigen', match: t => t.title === 'Backofen reinigen', opts: [['monthly', 'Monatlich'], ['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich']] },
+  { key: 'deep', label: 'Grundreinigung', match: t => /^Grundreinigung/.test(t.title), opts: [['quarterly', 'Vierteljährlich'], ['halfyear', 'Halbjährlich'], ['yearly', 'Einmal im Jahr']] }
+];
+const rhythmOf = t => { const n = Number(t.recur.interval) || 1; return t.recur.type === 'weekly' ? (Array.isArray(t.recur.days) && t.recur.days.length > 1 ? 'custom' : 'w' + n) : t.recur.type === 'monthly' ? (n === 1 ? 'monthly' : 'custom') : t.recur.type; };
+function rhythmRecur(v, t) {
+  const st = state.settings; const maint = st.saturdayMinutes >= 20 ? 6 : 3;
+  const hasWd = t.recur.weekday !== undefined && t.recur.weekday !== null && t.recur.weekday !== '';
+  if (/^w\d$/.test(v)) return { type: 'weekly', weekday: t.recur.type === 'weekly' && hasWd ? Number(t.recur.weekday) : maint, interval: Number(v.slice(1)) };
+  return { type: v, interval: 1, weekday: hasWd ? Number(t.recur.weekday) : maint, nth: t.recur.nth || 2 };
+}
+function rhythmSection() {
+  const rows = RHYTHM_DEFS.map(d => ({ d, ts: state.tasks.filter(t => !t.done && d.match(t)) })).filter(x => x.ts.length);
+  if (!rows.length) return '';
+  return `<section class="section"><div class="section-head"><h2 class="h2">Rhythmus</h2></div>
+    <p class="note" style="margin-top:-4px">Wie oft diese Aufgaben anstehen. Eine Änderung gilt sofort für deinen Plan.</p>
+    ${rows.map(({ d, ts }) => { const cur = rhythmOf(ts[0]); const known = d.opts.some(o => o[0] === cur);
+      return `<div class="field"><span class="label">${esc(d.label)}</span><div class="chips">${d.opts.map(([v, l]) => `<button type="button" class="chip ${v === cur ? 'on' : ''}" data-a="rhythmSet" data-k="${d.key}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}${known ? '' : `<span class="chip on" aria-current="true">${esc(recurLabel(ts[0]))}</span>`}</div></div>`; }).join('')}
+  </section>`;
+}
 function viewSettings() {
   const st = state.settings;
   const notifSupported = 'Notification' in window;
@@ -2025,6 +2061,7 @@ function viewSettings() {
       <div class="row-actions" style="margin-top:18px"><button class="btn btn-primary" type="submit">Speichern</button></div>
     </section>
   </form>
+  ${rhythmSection()}
   <section class="section"><div class="section-head"><h2 class="h2">Backup</h2></div>
     <p class="note">Dein Haushalt als Datei oder Text. Bewahre ihn an einem sicheren Ort auf, zum Beispiel in iCloud Drive, oder übertrage ihn auf ein anderes Gerät. ${state.meta.lastBackup ? `Letzte Sicherung: ${state.meta.lastBackup === today() ? 'heute' : fmtLong(state.meta.lastBackup)}.` : 'Noch keine Sicherung.'}</p>
     <div class="row-actions" style="margin:12px 0 22px"><button class="btn btn-soft" data-a="exportFile">${I('download', 'i-sm')}Als Datei sichern</button><button class="btn btn-ghost" data-a="exportShow">${I('copy', 'i-sm')}Als Text kopieren</button></div>
@@ -2297,6 +2334,7 @@ function taskMenu(id) {
     ${t.done ? '' : `<div class="sheet-actions">
       <button class="sheet-action" data-a="complete" data-id="${t.id}" data-mode="full">${I('check')}<span>Erledigt<small>${fmtMin(t.minutes)}</small></span></button>
       <button class="sheet-action" data-a="complete" data-id="${t.id}" data-mode="min">${I('feather')}<span>Minimalversion erledigt<small>${dot(fmtMin(Math.min(5, t.minutes)))} Zählt genauso, die Wiederholung läuft weiter.</small></span></button>
+      ${t.recur.type !== 'daily' && t.due <= T ? `<button class="sheet-action" data-a="completeYesterday" data-id="${t.id}">${I('undo')}<span>Gestern erledigt<small>Trägt es für gestern ein und plant von dort weiter.</small></span></button>` : ''}
       <button class="sheet-action" data-a="postpone" data-id="${t.id}">${I('later')}<span>Auf ${fmtRel(tomorrow) === 'morgen' ? 'morgen' : fmtLong(tomorrow)} verschieben<small>Die Wiederholung bleibt erhalten.</small></span></button>
       <button class="sheet-action" data-a="reschedule" data-id="${t.id}">${I('calendar')}<span>Anderer Termin…</span></button>
       ${t.products.length ? `<button class="sheet-action" data-a="productsToList" data-id="${t.id}">${I('basket')}<span>Produkte auf die Einkaufsliste<small>${esc(t.products.join(', '))}</small></span></button>` : ''}
@@ -2638,6 +2676,23 @@ const actions = {
   },
   feedback: () => openFeedback(),
   remAll: () => { ui.remAll = !ui.remAll; render(); },
+  rhythmSet: el => {
+    const d = RHYTHM_DEFS.find(x => x.key === el.dataset.k); if (!d) return;
+    const ts = state.tasks.filter(t => !t.done && d.match(t)); if (!ts.length) return;
+    const before = ts.map(t => ({ t, recur: { ...t.recur }, due: t.due }));
+    for (const t of ts) { t.recur = rhythmRecur(el.dataset.v, t); t.due = firstDue(t.recur, today(), state.settings.sundayFree && !t.sundayOk); }
+    save(); render();
+    toast(`${d.label}: ${(d.opts.find(o => o[0] === el.dataset.v) || [, ''])[1].toLowerCase()}`, { label: 'Rückgängig', fn: () => { before.forEach(b => { b.t.recur = b.recur; b.t.due = b.due; }); save(); render(); } });
+  },
+  completeYesterday: el => {
+    const t = taskById(el.dataset.id); if (!t || !isOpen(t)) return;
+    const y = addDays(today(), -1);
+    const e = completeTask(t.id, 'full', y); if (!e) return;
+    // Wer es gestern gemacht hat, soll es heute nicht gleich wieder sehen
+    let g = 0; while (t.recur.type !== 'none' && t.due <= today() && g++ < 50) t.due = stepFrom(t, t.due);
+    save(); closeSheet(); render();
+    toast(`Für gestern eingetragen${t.recur.type !== 'none' ? ` · wieder ${fmtRel(t.due)}` : ''}`, { label: 'Rückgängig', fn: () => { undoLog(e.id); render(); toast('Wiederhergestellt'); } });
+  },
   grocDictate: el => {
     ui.grocDictate = !ui.grocDictate; render();
     if (ui.grocDictate) { const ta = $('#gl-text'); const mic = $('[data-a="laundryMic"][data-ta="gl-text"]'); if (mic) actions.laundryMic(mic); else if (ta) ta.focus(); }
@@ -3594,6 +3649,41 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.task-group') && !(ui.taskSearch || ui.taskRoom || ui.taskFilter !== 'all')) ui.taskGroups[d.dataset.g] = d.open; }, true);
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); render(); });
+/* Wischen auf Aufgaben: rechts = erledigt, links = auf morgen */
+let swipe = null, swipeBlockUntil = 0;
+const SWIPE_AT = 90;
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  const li = e.target.closest('#main .task[data-id]');
+  if (!li || li.classList.contains('done') || li.classList.contains('completing') || e.target.closest('.check, .icon-btn')) return;
+  swipe = { li, id: li.dataset.id, x: e.clientX, y: e.clientY, dx: 0, active: false, pid: e.pointerId };
+}, { passive: true });
+document.addEventListener('pointermove', e => {
+  if (!swipe || e.pointerId !== swipe.pid) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (!swipe.active) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+    if (Math.abs(dx) < 12) return;
+    swipe.active = true; swipe.li.classList.add('swiping');
+  }
+  swipe.dx = dx;
+  const li = swipe.li; li.style.setProperty('--dx', `${Math.max(-160, Math.min(160, dx))}px`);
+  li.classList.toggle('sw-right', dx > 0); li.classList.toggle('sw-left', dx < 0); li.classList.toggle('sw-armed', Math.abs(dx) > SWIPE_AT);
+}, { passive: true });
+function endSwipe(e) {
+  if (!swipe || (e && e.pointerId !== swipe.pid)) return;
+  const s = swipe; swipe = null; if (!s.active) return;
+  swipeBlockUntil = Date.now() + 350;
+  const li = s.li; li.classList.remove('swiping'); li.style.setProperty('--dx', '0px');
+  setTimeout(() => li.classList.remove('sw-right', 'sw-left', 'sw-armed'), 200);
+  if (Math.abs(s.dx) <= SWIPE_AT || (e && e.type === 'pointercancel')) return;
+  if (state && !state.meta.swiped) { state.meta.swiped = true; save(); }
+  const el = { dataset: { id: s.id, mode: 'full' }, closest: () => null };
+  try { if (s.dx > 0) actions.complete(el); else actions.postpone(el); } catch (err) { reportErr(err, 'Das hat nicht geklappt.'); }
+}
+document.addEventListener('pointerup', endSwipe);
+document.addEventListener('pointercancel', endSwipe);
+document.addEventListener('click', e => { if (Date.now() < swipeBlockUntil && e.target.closest('#main .task')) { e.stopPropagation(); e.preventDefault(); } }, true);
 /* Navigation reagiert schon beim Antippen, nicht erst beim Loslassen */
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
