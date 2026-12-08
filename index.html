@@ -168,6 +168,8 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .banner-actions .btn-soft:hover{background:var(--stone)}
 .inline-i{display:inline-block;vertical-align:-3px;margin:0 1px}
 .file-btn{cursor:pointer;position:relative}
+.nl-kv{margin:8px 0 6px}
+.chat-mic.listening{background:var(--sage);color:#fff}
 #main .task,#main .r-item[data-id]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative}
 #main .task > *,#main .r-item > *{transform:translateX(var(--dx,0px));transition:transform .22s var(--ease)}
 #main .task.swiping > *,#main .r-item.swiping > *{transition:none}
@@ -588,7 +590,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '21'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '22'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1322,6 +1324,20 @@ function reminders() {
 }
 
 /* Tag erleichtern: Nicht-Dringendes auf Tage mit freier Zeit legen */
+/* Überfällige auf die nächsten 7 Tage verteilen, jeweils auf den Tag mit der meisten freien Zeit */
+function spreadOverdue(tasks) {
+  const T = today(); const days = Array.from({ length: 7 }, (_, i) => addDays(T, i));
+  const load = projectedLoad(addDays(T, 1), days[6]); const p = planDay(T);
+  const used = Object.fromEntries(days.map(d => [d, d === T ? p.usedMin + p.focusMin : (load[d]?.min || 0)]));
+  const moves = [];
+  for (const t of tasks.filter(t => t.recur.type !== 'daily').slice(0, 10)) {
+    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (t.recur.type === 'none' || d < stepFrom(t, t.due) || d === T));
+    if (!ok.length) continue;
+    const best = ok.slice().sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
+    used[best] += t.minutes; moves.push({ t, to: best });
+  }
+  return moves;
+}
 function lightenSuggestions() {
   const p = planDay(); const T = p.T;
   const horizon = addDays(T, 21);
@@ -1944,13 +1960,103 @@ function viewAssistant() {
     : `<div class="msg bot"><h4>Hallo${state.settings.name ? ' ' + esc(state.settings.name) : ''}.</h4>Ich schaue in deine Aufgaben, Räume, Vorräte und Geräte und sage dir, was ansteht. Tippe eine Frage an oder schreib sie unten hinein.</div>`;
   return `<div class="view"><header class="page-head" style="margin-bottom:22px"><p class="eyebrow">Assistent</p><h1 class="display">Was steht <em>an?</em></h1></header>
     <div class="assist-note">${I('info', 'i-sm')}<div><strong style="color:var(--text);font-weight:500">Regelbasiert, keine KI.</strong> Die Antworten werden mit festen Regeln aus deinen Daten in dieser App berechnet. Nichts verlässt dein Gerät.</div></div>
-    <div class="chips">${ASSIST_PROMPTS.map(([k, l]) => `<button class="chip" data-a="ask" data-intent="${k}">${l}</button>`).join('')}</div>
+    <div class="chips">${ASSIST_PROMPTS.map(([k, l]) => `<button class="chip" data-a="ask" data-intent="${k}">${l}</button>`).join('')}<button class="chip" data-a="chatNew">${I('plus', 'i-sm')}Neue Aufgabe sagen</button></div>
     <div class="chat" id="chat">${msgs}</div>
-    <form class="chat-form" data-f="chat" novalidate><input class="input" name="q" maxlength="200" placeholder="z. B. Was ist heute dran?" aria-label="Frage an den Assistenten" autocomplete="off"><button class="btn btn-primary" type="submit" aria-label="Senden">${I('send', 'i-sm')}</button></form>
+    <form class="chat-form" data-f="chat" novalidate><input class="input" id="chat-q" name="q" maxlength="200" placeholder="Frage oder neue Aufgabe" aria-label="Frage oder neue Aufgabe an den Assistenten" autocomplete="off">${(window.SpeechRecognition || window.webkitSpeechRecognition) ? `<button type="button" class="btn btn-soft chat-mic" data-a="laundryMic" data-ta="chat-q" aria-label="Sprechen">${I('mic', 'i-sm')}</button>` : ''}<button class="btn btn-primary" type="submit" aria-label="Senden">${I('send', 'i-sm')}</button></form>
     ${ui.chat.length ? '<button class="link-btn" data-a="chatClear">Verlauf leeren</button>' : ''}</div>`;
 }
 
+/* ---------- Aufgaben in normaler Sprache ---------- */
+const WD_WORDS = { montag: 1, dienstag: 2, mittwoch: 3, donnerstag: 4, freitag: 5, samstag: 6, sonnabend: 6, sonntag: 0 };
+const ORD_WORDS = { ersten: 1, erste: 1, zweiten: 2, zweite: 2, dritten: 3, dritte: 3, vierten: 4, vierte: 4, letzten: 4, letzte: 4 };
+const numWord = w => { const n = norm(String(w || '')).replace(/\.$/, ''); if (/^\d+$/.test(n)) return Number(n); return NUM_WORDS[n] || { vierzehn: 14, zwanzig: 20, dreissig: 30, sechs: 6 }[n] || null; };
+const CREATE_RE = /^\s*(?:bitte\s+)?(?:erinnere?\s+mich|neue\s+aufgabe|aufgabe\s*:|trag(?:e)?\s+.*\bein\b|leg(?:e)?\s+.*\ban\b)/i;
+const RECUR_HINT = /(?:täglich|wöchentlich|monatlich|vierteljährlich|halbjährlich|jährlich|\bjeden\b|\bjede\b|\balle\s+\S+\s+(?:tage|wochen|monate)\b|montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags|einmal\s+(?:im|pro|in\s+der)\s+(?:monat|jahr|woche))/i;
+function parseTaskText(text) {
+  const WD = 'montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag';
+  let src = ' ' + String(text || '').replace(/[„“"!?]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const cut = re => { const m = src.match(re); if (m) src = src.replace(m[0], ' '); return m; };
+  const T = today(); let recur = null, due = null, minutes = null, roomId = null; const notes = [];
+  cut(/^\s*(?:bitte\s+)?(?:erinnere?\s+mich\s+(?:bitte\s+)?(?:daran,?\s+)?(?:dass\s+ich\s+)?|neue\s+aufgabe\s*:?\s*|aufgabe\s*:\s*|trag(?:e)?\s+(?:bitte\s+)?(?:mir\s+)?|leg(?:e)?\s+(?:bitte\s+)?(?:mir\s+)?)/i);
+  cut(/\s(?:ein|an)\s*$/i);
+  // Dauer
+  let m = cut(/[\s,](?:für\s+|dauert\s+)?(\d{1,3})\s*(?:min\.?|minuten)(?=[\s,.]|$)/i);
+  if (m) minutes = Number(m[1]);
+  else if (cut(/[\s,](?:für\s+)?eine\s+viertelstunde\b/i)) minutes = 15;
+  else if (cut(/[\s,](?:für\s+)?eine\s+halbe\s+stunde\b/i)) minutes = 30;
+  else if ((m = cut(/[\s,](?:für\s+)?(eine|ein|\d)\s+stunden?\b/i))) minutes = 60 * (numWord(m[1]) || 1);
+  // Rhythmus
+  if ((m = cut(new RegExp(`\\s(?:jeden|jede|am|immer\\s+am)\\s+(ersten|zweiten|dritten|vierten|letzten|[1-4]\\.)\\s+(${WD})\\s+(?:im|des|jeden|eines|pro)\\s+monats?\\b`, 'i')))) recur = { type: 'monthly', interval: 1, weekday: WD_WORDS[norm(m[2])], nth: ORD_WORDS[norm(m[1])] || numWord(m[1]) || 1 };
+  else if ((m = cut(/\s(?:alle\s+(\S+)\s+wochen|jede\s+(zweite|dritte|vierte)\s+woche)\b/i))) { const n = numWord(m[1]) || { zweite: 2, dritte: 3, vierte: 4 }[norm(m[2] || '')] || 2; recur = { type: 'weekly', interval: Math.min(12, n) }; }
+  else if ((m = cut(/\salle\s+(\S+)\s+tage\b/i))) { const n = numWord(m[1]); if (n === 1) recur = { type: 'daily', interval: 1 }; else if (n && n % 7 === 0) recur = { type: 'weekly', interval: n / 7 }; else notes.push(`„alle ${m[1]} Tage“ kann ich nicht planen. Ich habe täglich genommen, das kannst du anpassen.`), recur = { type: 'daily', interval: 1 }; }
+  else if (cut(/\s(?:täglich|jeden\s+tag|jeden\s+morgen|jeden\s+abend|jeden\s+mittag)\b/i)) recur = { type: 'daily', interval: 1 };
+  else if (cut(/\s(?:wöchentlich|jede\s+woche|einmal\s+(?:pro|die|in\s+der)\s+woche)\b/i)) recur = { type: 'weekly', interval: 1 };
+  else if ((m = cut(/\s(?:alle\s+(\S+)\s+monate|jeden\s+(zweiten|dritten)\s+monat)\b/i))) { const n = numWord(m[1]) || { zweiten: 2, dritten: 3 }[norm(m[2] || '')] || 2; recur = n === 3 ? { type: 'quarterly', interval: 1 } : n === 6 ? { type: 'halfyear', interval: 1 } : n === 12 ? { type: 'yearly', interval: 1 } : { type: 'monthly', interval: Math.min(12, n) }; }
+  else if (cut(/\s(?:monatlich|jeden\s+monat|einmal\s+(?:im|pro|den)\s+monat)\b/i)) recur = { type: 'monthly', interval: 1 };
+  else if (cut(/\s(?:vierteljährlich|quartalsweise|jedes\s+quartal)\b/i)) recur = { type: 'quarterly', interval: 1 };
+  else if (cut(/\s(?:halbjährlich|zweimal\s+im\s+jahr|jedes\s+halbe\s+jahr)\b/i)) recur = { type: 'halfyear', interval: 1 };
+  else if (cut(/\s(?:jährlich|jedes\s+jahr|einmal\s+im\s+jahr)\b/i)) recur = { type: 'yearly', interval: 1 };
+  // Wochentage: „montags“, „jeden Montag“ = wiederkehrend; „am Montag“ = Termin
+  const days = []; let dayRecurring = false; const wdRe = new RegExp(`[\\s,](jeden\\s+|jede\\s+|immer\\s+|am\\s+)?(${WD})(s)?(?=[\\s,.]|$)`, 'i');
+  while ((m = cut(wdRe))) { days.push(WD_WORDS[norm(m[2])]); if (/jede|immer/i.test(m[1] || '') || m[3]) dayRecurring = true; }
+  // Termin
+  if (cut(/\sübermorgen\b/i)) due = addDays(T, 2);
+  else if (cut(/\s(?:ab\s+)?morgen\b/i)) due = addDays(T, 1);
+  else if (cut(/\s(?:ab\s+)?heute\b/i)) due = T;
+  else if ((m = cut(/\s(?:in|nach)\s+(\S+)\s+(tag|tagen|woche|wochen|monat|monaten)\b/i))) { const n = numWord(m[1]) || 1; due = /^tag/i.test(m[2]) ? addDays(T, n) : /^woche/i.test(m[2]) ? addDays(T, 7 * n) : addMonths(T, n); }
+  else if (cut(/\s(?:ab\s+)?nächste\s+woche\b/i)) { due = addDays(T, 1); while (dow(due) !== 1) due = addDays(due, 1); }
+  else if ((m = cut(/\s(?:am\s+|ab\s+)?(\d{1,2})\.(?:(\d{1,2})\.?)?(\d{2,4})?(?=[\s,]|$)/))) {
+    const d0 = parse(T); let y = m[3] ? Number(m[3].length === 2 ? '20' + m[3] : m[3]) : d0.getFullYear(); const mo = m[2] ? Number(m[2]) - 1 : d0.getMonth();
+    let dt = new Date(y, mo, Number(m[1])); if (!m[3] && toStr(dt) < T) dt = m[2] ? new Date(y + 1, mo, Number(m[1])) : new Date(y, mo + 1, Number(m[1]));
+    if (!isNaN(dt)) due = toStr(dt);
+  }
+  if (days.length) {
+    const uniq = wdOrder([...new Set(days)]);
+    if (recur && recur.type === 'monthly' && recur.nth) { /* schon festgelegt */ }
+    else if (recur && ['monthly', 'quarterly', 'halfyear', 'yearly'].includes(recur.type)) { recur.weekday = uniq[0]; recur.nth = 0; }
+    else if (dayRecurring || (recur && recur.type === 'weekly')) {
+      const n = recur && recur.type === 'weekly' ? recur.interval : 1;
+      recur = uniq.length > 1 && n === 1 ? { type: 'weekly', interval: 1, weekday: uniq[0], days: uniq } : { type: 'weekly', interval: n, weekday: uniq[0] };
+    } else if (!due) { due = T; while (dow(due) !== uniq[0]) due = addDays(due, 1); }
+  }
+  if (recur && recur.type === 'weekly' && (recur.weekday === undefined || recur.weekday === null)) recur.weekday = dow(due || T);
+  if (recur && ['monthly', 'quarterly', 'halfyear', 'yearly'].includes(recur.type) && recur.weekday !== undefined && !recur.nth) { const d = firstDue({ type: 'weekly', weekday: recur.weekday }, due || T, false); recur.nth = Math.min(4, Math.ceil(parse(d).getDate() / 7)); if (!due) due = d; }
+  if (!recur) recur = { type: 'none', interval: 1 };
+  // Raum: „im Bad“ wird aus dem Titel entfernt, „Bad putzen“ bleibt stehen
+  const rooms = state.rooms.slice().sort((a, b) => b.name.length - a.name.length);
+  for (const r of rooms) {
+    const n = norm(r.name);
+    const alts = [...new Set([n, n.split(/[\s/]/)[0], n.startsWith('badezimmer') ? 'bad' : '', n.startsWith('wohnzimmer') ? 'wohnzimmer' : '', n.startsWith('flur') ? 'flur' : ''])].filter(a => a && a.length >= 3).map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const ns = norm(src);
+    const pm = ns.match(new RegExp(`\\s(?:im|in der|in dem|in den)\\s+(?:${alts.join('|')})(?=[\\s,]|$)`));
+    if (pm) { const w = pm[0].trim().split(/\s+/).length; const parts = src.split(/\s+/); const nparts = ns.split(/\s+/); const idx = nparts.findIndex((_, i) => nparts.slice(i, i + w).join(' ') === pm[0].trim()); if (idx > -1) { parts.splice(idx, w); src = ' ' + parts.join(' ') + ' '; } roomId = r.id; break; }
+    if (alts.some(a => new RegExp(`(?:^|\\s)${a}(?=[\\s,]|$)`).test(ns))) { roomId = r.id; break; }
+  }
+  // Titel säubern
+  let words = src.replace(/[,;:.]+/g, ' ').split(/\s+/).filter(Boolean);
+  const EDGE = /^(?:bitte|an|ans|am|um|dass|ich|muss|soll|sollte|zu|und|immer|mal|noch|auch|die|der|das|den|dem|des|daran|für)$/i;
+  while (words.length && EDGE.test(words[0])) words.shift();
+  while (words.length && EDGE.test(words[words.length - 1])) words.pop();
+  if (words[0] && /^ans$/i.test(words[0])) words.shift();
+  let title = words.join(' ').trim();
+  if (!title) return null;
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  const recurDays = recur.type === 'weekly' ? (Array.isArray(recur.days) ? recur.days : [Number(recur.weekday)]) : recur.type === 'daily' ? [] : [];
+  const sundayOk = state.settings.sundayFree && recurDays.includes(0);
+  if (sundayOk) notes.push('Der Termin fällt auf einen Sonntag. Ich erlaube das für diese Aufgabe ausdrücklich.');
+  const sunFree = state.settings.sundayFree && !sundayOk;
+  due = recur.type === 'none' ? (due || T) : firstDue(recur, due || T, sunFree);
+  if (recur.type === 'daily' && sunFree && dow(due) === 0) due = addDays(due, 1);
+  return { title: title.slice(0, 80), recur, due, minutes: minutes || 10, roomId, sundayOk, notes };
+}
+function taskPreviewHtml(d) {
+  const fake = { recur: d.recur, sundayOk: d.sundayOk };
+  return `<dl class="kv nl-kv"><dt>Aufgabe</dt><dd>${esc(d.title)}</dd><dt>Rhythmus</dt><dd>${recurLabel(fake)}</dd><dt>${d.recur.type === 'none' ? 'Termin' : 'Erster Termin'}</dt><dd>${fmtLong(d.due)}</dd><dt>Raum</dt><dd>${esc(roomName(d.roomId))}</dd><dt>Dauer</dt><dd>${fmtMin(d.minutes)}</dd></dl>${d.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}`;
+}
+
 function detectIntent(q) {
+  if (CREATE_RE.test(q)) return 'create';
+  if (RECUR_HINT.test(q) && !/\?\s*$/.test(q) && !/^\s*(?:was|wann|wie|welche|welcher|wo|warum|gibt|hab|habe|ist|sind)\b/i.test(q)) return 'create';
   const s = norm(q);
   const rules = [
     ['lighten', ['leichter', 'mude', 'muede', 'keine lust', 'zu viel', 'stress', 'erleichter', 'wenig zeit', 'erschoepft']],
@@ -1964,9 +2070,16 @@ function detectIntent(q) {
   return 'unknown';
 }
 
-function answer(intent) {
+function answer(intent, text = '') {
   const T = today();
   switch (intent) {
+    case 'create': {
+      const d = parseTaskText(text);
+      if (!d) return `<h4>Was soll ich anlegen?</h4>Schreib zum Beispiel „Fenster putzen jeden ersten Samstag im Monat“ oder „Pflanzen gießen montags und donnerstags, 5 Minuten“.`;
+      ui.pendingTask = d;
+      return `<h4>Soll ich das so anlegen?</h4>${taskPreviewHtml(d)}
+        <div class="row-actions"><button class="btn btn-primary btn-sm" data-a="nlCreate">Anlegen</button><button class="btn btn-soft btn-sm" data-a="nlEdit">Anpassen …</button></div>`;
+    }
     case 'today': {
       const p = planDay();
       if (p.sundayRest) return `<h4>Sonntag ist frei.</h4>Nur der 5-Minuten-Reset${p.focus.length ? ' steht an' : ' ist erledigt'}. ${p.waiting.length ? `${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} bis Montag.` : ''}`;
@@ -1974,18 +2087,21 @@ function answer(intent) {
       const od = p.focus.filter(x => x.od > 0);
       return `<h4>${fmtMin(p.focusMin)} im Fokus.</h4>Dein Rahmen heute: ${dot(fmtMin(p.budget))} In dieser Reihenfolge:<ul>${p.focus.map(x => `<li>${esc(x.t.title)}, ${fmtMin(effMinutes(x.t, x.min))}${x.min ? ' (Minimalversion)' : ''}${x.od ? `, seit ${plural(x.od, 'Tag', 'Tagen')} offen` : ''}</li>`).join('')}</ul>
         ${od.length ? `${plural(od.length, 'Aufgabe wurde', 'Aufgaben wurden')} aus den Vortagen übernommen. ` : ''}${p.extra.length ? `${plural(p.extra.length, 'weitere Aufgabe passt', 'weitere Aufgaben passen')} nur, wenn Zeit bleibt.` : ''}
-        <div class="row-actions"><a class="btn btn-soft btn-sm" href="#/heute">Zu Heute</a></div>`;
+        <div class="row-actions"><a class="btn btn-soft btn-sm" href="#/heute">Zu Heute</a>${!p.light && (p.extra.length || od.length) ? '<button class="btn btn-ghost btn-sm" data-a="toggleLight" data-from="assistant">Leichten Tag einschalten</button>' : ''}${p.extra.length || od.length ? '<button class="btn btn-ghost btn-sm" data-a="ask" data-intent="lighten">Etwas verschieben</button>' : ''}</div>`;
     }
     case 'neglected': {
       const overdue = state.tasks.filter(t => isOpen(t) && t.due < T && t.recur.type !== 'daily').map(t => ({ t, d: diffDays(t.due, T) })).sort((a, b) => b.d - a.d);
       const rooms = state.rooms.map(r => ({ r, s: roomStatus(r) })).map(x => ({ ...x, since: x.s.last ? diffDays(x.s.last.date, T) : null })).filter(x => x.since === null || x.since >= 14).sort((a, b) => (b.since ?? 999) - (a.since ?? 999));
       const pp = {}; state.log.filter(l => l.type === 'postponed' && l.date >= addDays(T, -30)).forEach(l => pp[l.taskId] = (pp[l.taskId] || 0) + 1);
       const often = Object.entries(pp).filter(([, n]) => n >= 2).map(([id, n]) => ({ t: taskById(id), n })).filter(x => x.t);
+      const spread = overdue.length > 1 ? spreadOverdue(overdue.map(x => x.t)) : [];
+      ui.pendingMoves = spread.map(m => ({ id: m.t.id, to: m.to }));
       if (!overdue.length && !rooms.length && !often.length) return '<h4>Nichts wird vernachlässigt.</h4>Keine überfälligen Aufgaben, und jeder Raum wurde in den letzten zwei Wochen gepflegt.';
       return `<h4>Das wartet schon länger.</h4>
         ${overdue.length ? `<strong>Überfällig</strong><ul>${overdue.slice(0, 6).map(x => `<li>${esc(x.t.title)}, seit ${plural(x.d, 'Tag', 'Tagen')} (${esc(roomName(x.t.roomId))})</li>`).join('')}</ul>` : ''}
         ${rooms.length ? `<strong>Länger nicht gepflegt</strong><ul>${rooms.slice(0, 6).map(x => `<li>${esc(x.r.name)}: ${x.since === null ? 'noch nichts erfasst' : 'vor ' + plural(x.since, 'Tag', 'Tagen')}</li>`).join('')}</ul>` : ''}
-        ${often.length ? `<strong>Oft verschoben (30 Tage)</strong><ul>${often.map(x => `<li>${esc(x.t.title)}, ${x.n}×. Vielleicht passt ein anderer Wochentag besser.</li>`).join('')}</ul>` : ''}
+        ${often.length ? `<strong>Oft verschoben (30 Tage)</strong><ul>${often.map(x => `<li>${esc(x.t.title)}, ${x.n}×. Vielleicht passt ein anderer Wochentag oder Rhythmus besser. <button class="link-btn" data-a="editTask" data-id="${x.t.id}">Ändern</button></li>`).join('')}</ul>` : ''}
+        ${spread.length ? `<p style="margin:10px 0 0">Ich kann die überfälligen Aufgaben auf die nächsten Tage verteilen, dorthin, wo noch Zeit ist:</p><ul>${spread.map(m => `<li>${esc(m.t.title)} → ${m.to === T ? 'heute' : fmtLong(m.to)}</li>`).join('')}</ul><div class="row-actions"><button class="btn btn-primary btn-sm" data-a="applyLighten">So verteilen</button></div>` : ''}
         Tipp: Die Minimalversion zählt. Fünf Minuten an der ältesten Aufgabe bringen am meisten.`;
     }
     case 'shopping': {
@@ -2022,7 +2138,8 @@ function answer(intent) {
         <div class="row-actions"><a class="btn btn-soft btn-sm" href="#/haushalt/geraete">Zu den Geräten</a></div>`;
     }
     default:
-      return `<h4>Das habe ich nicht verstanden.</h4>Ich bin regelbasiert und kenne diese Themen: heute, vernachlässigt, Einkauf, leichter Tag, Saison und Wartung. Tippe einfach eine der Fragen oben an.`;
+      return `<h4>Das habe ich nicht verstanden.</h4>Ich bin regelbasiert und kenne diese Themen: heute, vernachlässigt, Einkauf, leichter Tag, Saison und Wartung. Tippe einfach eine der Fragen oben an.
+        <p style="margin:10px 0 0">Neue Aufgaben kannst du mir auch einfach sagen, zum Beispiel „Fenster putzen jeden ersten Samstag im Monat“ oder „Erinnere mich in zwei Wochen an die Steuer“.</p>`;
   }
 }
 
@@ -2283,7 +2400,7 @@ function taskForm(t, preset = {}) {
   const isNew = !t;
   const x = t ? { ...t, recur: { ...t.recur } } : {
     title: preset.title || '', roomId: preset.roomId ?? null, minutes: preset.minutes || 10, minVersion: preset.minVersion || '', priority: 2,
-    recur: { type: preset.recurType || 'none', interval: 1, weekday: preset.weekday }, due: preset.due || today(), notes: '', products: preset.products || [], applianceIds: preset.applianceIds || [], sundayOk: false
+    recur: preset.recur ? { ...preset.recur } : { type: preset.recurType || 'none', interval: 1, weekday: preset.weekday }, due: preset.due || today(), notes: '', products: preset.products || [], applianceIds: preset.applianceIds || [], sundayOk: !!preset.sundayOk
   };
   const r = x.recur; const rt = r.type;
   const hasAlign = r.nth && r.weekday !== undefined && r.weekday !== null && r.weekday !== '';
@@ -2462,7 +2579,7 @@ function logConsumption(i, delta) { state.consumption.push({ id: uid(), itemId: 
 
 function pushChat(meText, intent) {
   ui.chat.push({ me: true, text: meText });
-  ui.chat.push({ me: false, html: answer(intent) });
+  ui.chat.push({ me: false, html: answer(intent, meText) });
   if (ui.chat.length > 40) ui.chat = ui.chat.slice(-40);
   render();
   requestAnimationFrame(() => { const last = $$('#chat .msg').pop(); if (last) last.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); });
@@ -2633,6 +2750,16 @@ const actions = {
 
   ask: el => { const p = ASSIST_PROMPTS.find(x => x[0] === el.dataset.intent); pushChat(p ? p[1] : el.textContent, el.dataset.intent); },
   chatClear: () => { ui.chat = []; render(); },
+  nlCreate: () => {
+    const d = ui.pendingTask; if (!d) return; ui.pendingTask = null;
+    const t = { id: uid(), title: d.title, roomId: d.roomId, minutes: d.minutes, minVersion: 'Fünf Minuten, so gut es geht.', priority: 2, recur: { ...d.recur }, due: d.due, notes: '', products: [], applianceIds: [], sundayOk: d.sundayOk, active: true, done: false };
+    state.tasks.push(t); save();
+    const last = ui.chat[ui.chat.length - 1]; const html = `<h4>Angelegt: ${esc(t.title)}</h4>${recurLabel(t)}, ${t.recur.type === 'none' ? 'am' : 'zuerst am'} ${fmtLong(t.due)}.<div class="row-actions"><button class="btn btn-soft btn-sm" data-a="editTask" data-id="${t.id}">Bearbeiten</button></div>`;
+    if (last && !last.me) last.html = html; else ui.chat.push({ me: false, html });
+    render(); toast('Aufgabe angelegt', { label: 'Rückgängig', fn: () => { state.tasks = state.tasks.filter(x => x.id !== t.id); save(); if (last && !last.me) last.html = '<h4>Nicht angelegt.</h4>Die Aufgabe wurde wieder entfernt.'; render(); } });
+  },
+  nlEdit: () => { const d = ui.pendingTask; if (!d) return; taskForm(null, { title: d.title, roomId: d.roomId, minutes: d.minutes, recur: d.recur, due: d.due, sundayOk: d.sundayOk }); },
+  chatNew: () => { const inp = $('#chat-q'); if (inp) { inp.value = ''; inp.placeholder = 'z. B. Fenster putzen jeden ersten Samstag im Monat'; inp.focus(); } },
   applyLighten: () => {
     const moves = (ui.pendingMoves || []).filter(m => taskById(m.id));
     if (!moves.length) { toast('Nichts mehr zu verschieben.'); return; }

@@ -7,7 +7,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const SUITES = ['basis', 'start-und-hilfe', 'saugroboter', 'design', 'kalender', 'rhythmus', 'einkauf-diktat', 'einkauf', 'diktat', 'vorschau', 'alltag'];
+const SUITES = ['basis', 'start-und-hilfe', 'saugroboter', 'design', 'kalender', 'rhythmus', 'einkauf-diktat', 'einkauf', 'diktat', 'vorschau', 'alltag', 'assistent'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
 const server = http.createServer((req, res) => {
