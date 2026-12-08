@@ -571,7 +571,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '15'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '16'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -787,6 +787,8 @@ function splitNounChain(words) {
   const out = []; let i = 0;
   while (i < words.length) {
     let w = words[i];
+    // Abkürzungen wie „TK“ gehören zum nächsten Wort („TK Spinat“)
+    if (i + 1 < words.length && /^[A-ZÄÖÜ]{2,4}$/.test(w)) { out.push([`${w} ${words[i + 1]}`]); i += 2; continue; }
     // Nur ein Wort, das allein kein bekannter Artikel ist, wird mit dem nächsten verbunden („Dinkel Toast“, nicht „Tomaten Gurken“)
     if (i + 1 < words.length && !known(w) && (SHOP_MODS.has(norm(w)) || (w.length <= 8 && known(words[i + 1])))) {
       // Adjektive („Rote Paprika“) bleiben getrennt, Vorsilben werden zusammengeschrieben
