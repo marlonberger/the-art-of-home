@@ -33,6 +33,18 @@ Die Daten liegen **pro Gerät**. Zum Übertragen in den Einstellungen ein Backup
 | `sw.js` | Offline-Unterstützung (Service Worker) |
 | `icon.svg`, `icon-*.png` | App-Icons |
 
+## Tests
+
+Die App selbst braucht keine Pakete. Für die automatischen Tests (rund 300 Prüfungen im echten Browser, auch mit simuliertem iPhone):
+
+```
+npm install
+npm test               # alle Testreihen
+npm test -- einkauf    # nur Reihen mit „einkauf“ im Namen
+```
+
+Benötigt Node.js und Google Chrome. Screenshots der Testläufe landen in `tests/.ausgabe/`. `tests/haushalte-analyse.js` ist kein Test, sondern prüft, wie gut die Einrichtung für verschiedene Haushalte plant.
+
 ## Hinweise
 
 - Die Schriften (Cormorant Garamond, Inter, beide unter SIL Open Font License) sind direkt in `index.html` eingebettet. Die App lädt nichts von fremden Servern.

@@ -1,0 +1,11 @@
+{
+  "name": "the-art-of-home",
+  "private": true,
+  "description": "Ruhiger Haushaltsplaner als Web-App. Die App selbst braucht keine Pakete, nur die Tests.",
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}
