@@ -290,7 +290,7 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .stepper output{min-width:30px;text-align:center;font-variant-numeric:tabular-nums;font-weight:500}
 
 /* ---------- Today */
-.today-grid{display:grid;gap:0}
+.today-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media (min-width:1180px){.today-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px}.today-grid > div > .section:first-child{margin-top:0}}
 .page-head + .section, .page-head + .today-grid > div:first-child > .section:first-child{margin-top:0}
 .row.day-row{flex-wrap:nowrap}
@@ -298,7 +298,7 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 @media (max-width:600px){.hide-sm{display:none}}
 .cal-head{flex-wrap:wrap}.cal-head .display{font-size:clamp(30px,8.6vw,58px);white-space:nowrap}
 .cal-head .row-actions{flex-wrap:nowrap}
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .wday{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 2px 10px;border-radius:var(--r);transition:background .2s;min-height:88px}
 .wday:hover{background:var(--surface)}
 .wday .wd{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
@@ -592,7 +592,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '23'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '24'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -1325,6 +1325,78 @@ function reminders() {
   return out;
 }
 
+/* Regulärer Termin am oder nach dem Tag from, Verpasstes wird übersprungen */
+function regularFrom(t, from) {
+  let d = t.due, guard = 0;
+  while (d && d < from && guard++ < 1000) d = stepFrom(t, d);
+  return d;
+}
+
+/* ---------- Neustart nach einer Pause ---------- */
+const RESTART_DAYS = 4, RESTART_MIN_OVERDUE = 3;
+const overdueTasks = () => state.tasks.filter(t => isOpen(t) && t.due < today() && t.recur.type !== 'daily');
+function daysInactive() {
+  const dates = state.log.filter(l => l.type === 'done' || l.type === 'min').map(l => l.date);
+  for (const d of [state.meta.lastRestart, state.meta.created]) if (isDateStr(d)) dates.push(d);
+  if (!dates.length) return 0;
+  return Math.max(0, diffDays(dates.reduce((a, b) => a > b ? a : b), today()));
+}
+function restartDue() {
+  const m = state.meta;
+  return !(m.restartSnooze && m.restartSnooze > today()) && daysInactive() >= RESTART_DAYS && overdueTasks().length >= RESTART_MIN_OVERDUE;
+}
+/* Vorschlag, ändert noch nichts: heute wenige kurze Aufgaben, Wöchentliches zum nächsten regulären Termin
+   (wäre es genau heute dran, kommt es stattdessen in den nächsten Tagen),
+   Seltenes und Einmaliges auf die nächsten zwei Wochen (Wichtiges: eine Woche) */
+function restartPlan() {
+  const T = today(), light = !!state.lightDays[T];
+  const weekly = t => t.recur.type === 'weekly';
+  const pool = state.tasks.filter(t => isOpen(t) && t.due && t.due <= T && t.recur.type !== 'daily');
+  const next = new Map(pool.map(t => [t.id, t.recur.type === 'none' ? null : regularFrom(t, addDays(T, 1))]));
+  const usedMin = state.log.filter(l => l.date === T && (l.type === 'done' || l.type === 'min')).reduce((a, l) => a + (l.minutes || 0), 0);
+  const dailyMin = state.tasks.filter(t => isOpen(t) && t.recur.type === 'daily' && t.due <= T && !(dow(T) === 0 && !sundayAllowed(t))).reduce((a, t) => a + effMinutes(t, light), 0);
+  let left = Math.min(25, budgetFor(T) - usedMin - dailyMin);
+  const value = t => (/küche|bad|wc|toilette/i.test(`${t.roomId ? roomName(t.roomId) : ''} ${t.title}`) ? 150 : 0) + t.priority * 100 + Math.min(diffDays(t.due, T), 30);
+  const now = [];
+  for (const t of pool.slice().sort((a, b) => value(b) - value(a) || a.minutes - b.minutes)) {
+    if (now.length >= 3) break;
+    const m = effMinutes(t, light);
+    // Wöchentliches, das ohnehin in zwei Tagen dran ist, nicht noch extra heute
+    if (m > 15 || m > left || (dow(T) === 0 && !sundayAllowed(t)) || (weekly(t) && diffDays(T, next.get(t.id)) < 3)) continue;
+    now.push({ t, to: T }); left -= m;
+  }
+  const chosen = new Set(now.map(x => x.t.id));
+  const skipped = [], rest = [];
+  for (const t of pool) {
+    if (chosen.has(t.id)) continue;
+    if (weekly(t) && diffDays(T, next.get(t.id)) < 7) skipped.push({ t, to: next.get(t.id) }); else rest.push(t);
+  }
+  const days = Array.from({ length: 14 }, (_, i) => addDays(T, i + 1));
+  const used = Object.fromEntries(days.map(d => [d, 0]));
+  const restIds = new Set(rest.map(t => t.id));
+  for (const t of state.tasks) if (!restIds.has(t.id)) for (const d of occurrences(t, days[0], days[13])) used[d] += t.minutes;
+  const spread = [];
+  for (const t of rest.sort((a, b) => b.priority - a.priority || a.due.localeCompare(b.due))) {
+    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && (!weekly(t) || d < next.get(t.id)));
+    const best = ok.sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
+    used[best] += t.minutes; spread.push({ t, to: best });
+  }
+  const byDate = (a, b) => a.to.localeCompare(b.to);
+  return { T, now, skipped: skipped.sort(byDate), spread: spread.sort(byDate) };
+}
+function openRestart() {
+  const r = restartPlan();
+  if (!r.now.length && !r.skipped.length && !r.spread.length) { closeSheet(); toast('Es ist nichts liegen geblieben.'); return; }
+  ui.restart = { T: r.T, moves: [...r.now, ...r.skipped, ...r.spread].map(x => ({ id: x.t.id, from: x.t.due, to: x.to })) };
+  const list = (title, note, xs, when) => xs.length ? `<h3 class="diff-h">${title}</h3>${note ? `<p class="note" style="margin:0 0 6px">${note}</p>` : ''}<ul class="diff-list">${xs.map(x => `<li>${esc(x.t.title)}<span class="faint"> · ${when(x)}</span></li>`).join('')}</ul>` : '';
+  openSheet('Neu anfangen', `<p class="note" style="margin-top:0">Du musst nichts nachholen. So würde dein Plan aussehen:</p>
+    ${r.now.length ? list('Heute', '', r.now, x => fmtMin(x.t.minutes)) : '<h3 class="diff-h">Heute</h3><p class="note" style="margin:0">Nichts Zusätzliches.</p>'}
+    ${list('Beim nächsten Mal wieder', 'Das Verpasste entfällt.', r.skipped, x => fmtLong(x.to))}
+    ${list('Neu verteilt', 'Damit davon nichts verloren geht.', r.spread, x => fmtLong(x.to))}
+    <p class="note" style="margin:18px 0 0">Verlauf, Vorräte und deine Rhythmen bleiben, wie sie sind.</p>
+    <div class="row-actions" style="margin-top:20px"><button class="btn btn-primary" data-a="restartApply">So neu anfangen</button><button class="btn btn-ghost" data-a="closeSheet">Abbrechen</button></div>`);
+}
+
 /* Tag erleichtern: Nicht-Dringendes auf Tage mit freier Zeit legen */
 /* Überfällige auf die nächsten 7 Tage verteilen, jeweils auf den Tag mit der meisten freien Zeit */
 function spreadOverdue(tasks) {
@@ -1333,7 +1405,7 @@ function spreadOverdue(tasks) {
   const used = Object.fromEntries(days.map(d => [d, d === T ? p.usedMin + p.focusMin : (load[d]?.min || 0)]));
   const moves = [];
   for (const t of tasks.filter(t => t.recur.type !== 'daily').slice(0, 10)) {
-    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (t.recur.type === 'none' || d < stepFrom(t, t.due) || d === T));
+    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
     if (!ok.length) continue;
     const best = ok.slice().sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     used[best] += t.minutes; moves.push({ t, to: best });
@@ -1351,7 +1423,7 @@ function lightenSuggestions() {
     while (d <= horizon) {
       const ok = !(dow(d) === 0 && !sundayAllowed(t));
       const used = load[d]?.min || 0;
-      const nextOcc = t.recur.type !== 'none' ? stepFrom(t, t.due) : null;
+      const nextOcc = t.recur.type !== 'none' ? regularFrom(t, addDays(T, 1)) : null;
       if (nextOcc && d >= nextOcc) break; // nicht über die nächste Wiederholung hinaus
       if (ok && used + t.minutes <= budgetFor(d)) { moves.push({ t, to: d }); (load[d] = load[d] || { min: 0, tasks: [] }).min += t.minutes; break; }
       d = addDays(d, 1);
@@ -1467,13 +1539,15 @@ function viewToday() {
   const banners = [];
   if (loadNotice) banners.push(`<div class="banner alert">${I('info')}<div>${esc(loadNotice)} <button class="link-btn" data-a="dismissNotice">Verstanden</button></div></div>`);
   if (!storageOK) banners.push(`<div class="banner alert">${I('info')}<div>Speichern ist gerade nicht möglich. Exportiere ein Backup in den Einstellungen.</div></div>`);
+  const restart = restartDue();
+  if (restart) banners.push(`<div class="banner" id="restartHint">${I('leaf')}<div><strong class="banner-title">Willkommen zurück</strong>Seit ${plural(daysInactive(), 'Tag', 'Tagen')} ist nichts abgehakt, ${plural(overdueTasks().length, 'Aufgabe ist', 'Aufgaben sind')} liegen geblieben. Sollen wir neu anfangen? Du musst nichts nachholen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="restart">Neu anfangen</button><button class="btn btn-ghost btn-sm" data-a="snoozeRestart">Später</button></div></div></div>`);
   const showInstall = installHintApplies() && !(state.meta.installSnooze && state.meta.installSnooze > T);
   if (showInstall) banners.push(installHintHtml('today'));
   else if (backupDue()) {
     const ago = state.meta.lastBackup ? `Die letzte Sicherung ist ${plural(diffDays(state.meta.lastBackup, T), 'Tag', 'Tage')} her.` : 'Du hast noch keine Sicherung gemacht.';
     banners.push(`<div class="banner" id="backupHint">${I('download')}<div><strong class="banner-title">Zeit für ein Backup</strong>Deine Daten liegen nur auf diesem Gerät. ${ago}<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="exportFile">${I('download', 'i-sm')}Jetzt sichern</button><button class="btn btn-ghost btn-sm" data-a="snoozeBackup">Später</button></div></div></div>`);
   }
-  if (nowHM >= state.settings.reminderTime && p.focus.length && !p.sundayRest) banners.push(`<div class="banner">${I('bell')}<div>Es ist nach ${esc(state.settings.reminderTime)} Uhr. Noch ${plural(p.focus.length, 'Aufgabe', 'Aufgaben')} im Fokus. Die Minimalversion zählt genauso.</div></div>`);
+  if (!restart && nowHM >= state.settings.reminderTime && p.focus.length && !p.sundayRest) banners.push(`<div class="banner">${I('bell')}<div>Es ist nach ${esc(state.settings.reminderTime)} Uhr. Noch ${plural(p.focus.length, 'Aufgabe', 'Aufgaben')} im Fokus. Die Minimalversion zählt genauso.</div></div>`);
 
   let lede;
   if (p.sundayRest) lede = p.focus.length ? 'Sonntag bleibt frei. Nur der kurze Reset, sonst nichts.' : 'Sonntag bleibt frei. Genieß den Tag.';
@@ -2091,7 +2165,7 @@ function detectIntent(q) {
   const rules = [
     ['lighten', ['leichter', 'mude', 'muede', 'keine lust', 'zu viel', 'stress', 'erleichter', 'wenig zeit', 'erschoepft']],
     ['shopping', ['einkauf', 'kaufen', 'besorgen', 'vorrat', 'vorraete', 'bestand', 'fehlt']],
-    ['neglected', ['vernachlaessig', 'liegen', 'ueberfaellig', 'vergessen', 'schmutzig', 'aufmerksamkeit', 'lange nicht']],
+    ['neglected', ['vernachlaessig', 'liegen', 'ueberfaellig', 'vergessen', 'schmutzig', 'aufmerksamkeit', 'lange nicht', 'neustart', 'neu anfangen', 'rueckstand', 'aufholen', 'nachholen']],
     ['season', ['saison', 'quartal', 'jahr', 'fruehling', 'sommer', 'herbst', 'winter', 'kleidertausch', 'grundreinigung']],
     ['maintenance', ['wartung', 'gerat', 'geraet', 'filter', 'entkalk', 'roboter', 'maschine', 'trockner']],
     ['today', ['heute', 'jetzt', 'tun', 'machen', 'dran', 'fokus', 'als naechstes', 'naechste']]
@@ -2132,6 +2206,7 @@ function answer(intent, text = '') {
         ${rooms.length ? `<strong>Länger nicht gepflegt</strong><ul>${rooms.slice(0, 6).map(x => `<li>${esc(x.r.name)}: ${x.since === null ? 'noch nichts erfasst' : 'vor ' + plural(x.since, 'Tag', 'Tagen')}</li>`).join('')}</ul>` : ''}
         ${often.length ? `<strong>Oft verschoben (30 Tage)</strong><ul>${often.map(x => `<li>${esc(x.t.title)}, ${x.n}×. Vielleicht passt ein anderer Wochentag oder Rhythmus besser. <button class="link-btn" data-a="editTask" data-id="${x.t.id}">Ändern</button></li>`).join('')}</ul>` : ''}
         ${spread.length ? `<p style="margin:10px 0 0">Ich kann die überfälligen Aufgaben auf die nächsten Tage verteilen, dorthin, wo noch Zeit ist:</p><ul>${spread.map(m => `<li>${esc(m.t.title)} → ${m.to === T ? 'heute' : fmtLong(m.to)}</li>`).join('')}</ul><div class="row-actions"><button class="btn btn-primary btn-sm" data-a="applyLighten">So verteilen</button></div>` : ''}
+        ${overdue.length >= RESTART_MIN_OVERDUE ? '<p style="margin:10px 0 0">Oder du fängst neu an: Verpasstes Wöchentliches entfällt, der Rest wird über zwei Wochen verteilt.</p><div class="row-actions"><button class="btn btn-soft btn-sm" data-a="restart">Neu anfangen</button></div>' : ''}
         Tipp: Die Minimalversion zählt. Fünf Minuten an der ältesten Aufgabe bringen am meisten.`;
     }
     case 'shopping': {
@@ -2229,6 +2304,9 @@ function viewSettings() {
   <section class="section"><div class="section-head"><h2 class="h2">Feedback</h2></div>
     <p class="note">Etwas funktioniert nicht oder fehlt dir? Schreib es kurz auf, es geht per Nachricht an ${esc(FEEDBACK_NAME)}.</p>
     <button class="btn btn-soft" data-a="feedback" style="margin-top:12px">${I('message', 'i-sm')}Feedback geben</button></section>
+  <section class="section"><div class="section-head"><h2 class="h2">Neu anfangen</h2></div>
+    <p class="note">Nach Urlaub, Krankheit oder einer Pause: Verpasstes Wöchentliches entfällt, Seltenes wird neu verteilt. Du siehst vorher, was sich ändert. Gelöscht wird nichts.</p>
+    <button class="btn btn-soft" data-a="restart" style="margin-top:12px">Neu anfangen</button></section>
   <section class="section"><div class="section-head"><h2 class="h2">Plan neu einrichten</h2></div>
     <p class="note">Beantworte die Fragen noch einmal, zum Beispiel nach einem Umzug. Am Ende ersetzt der neue Plan Aufgaben, Räume, Vorräte und Geräte.</p>
     <button class="btn btn-soft" data-a="replan" style="margin-top:12px">Fragen starten</button></section>
@@ -2835,6 +2913,21 @@ const actions = {
     catch (_) { actions.exportShow(); }
   },
   snoozeInstall: () => { state.meta.installSnooze = addDays(today(), 3); save(); render(); },
+  restart: () => openRestart(),
+  snoozeRestart: () => { state.meta.restartSnooze = addDays(today(), 1); save(); render(); },
+  restartApply: () => {
+    const r = ui.restart; if (!r) return;
+    if (r.T !== today()) { openRestart(); return; } // Vorschau stammt von gestern
+    const prevRestart = state.meta.lastRestart;
+    for (const m of r.moves) { const t = taskById(m.id); if (t) t.due = m.to; }
+    state.meta.lastRestart = r.T; ui.restart = null;
+    save(); closeSheet(); location.hash = '#/heute'; render(); window.scrollTo(0, 0);
+    toast('Neu angefangen', { label: 'Rückgängig', fn: () => {
+      for (const m of r.moves) { const t = taskById(m.id); if (t && !t.done && t.due === m.to) t.due = m.from; }
+      if (prevRestart) state.meta.lastRestart = prevRestart; else delete state.meta.lastRestart;
+      save(); render();
+    } });
+  },
   snoozeBackup: () => { state.meta.backupSnooze = addDays(today(), 7); save(); render(); },
   installApp: async () => {
     if (!installPrompt) return;
