@@ -592,7 +592,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '24'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '25'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -916,6 +916,7 @@ function normalize(s) {
     x.minutes = clamp(Number(x.minutes) || 10, 1, 480);
     x.priority = [1, 2, 3].includes(Number(x.priority)) ? Number(x.priority) : 2;
     if (!isDateStr(x.due)) x.due = today();
+    if (x.season !== undefined) x.season = normSeason(x.season);
     return x;
   });
   out.inventory = out.inventory.filter(i => i && i.id && i.name);
@@ -972,8 +973,47 @@ function allowedDate(t, d) { // Sonntag freihalten
   return (dow(d) === 0 && !sundayAllowed(t)) ? addDays(d, 1) : d;
 }
 
-/* Nächste Wiederholung strikt nach dem Termin d */
+/* ---------- Saison: Aufgaben, die nur in bestimmten Monaten sinnvoll sind ----------
+   t.season = { from, to } (Monate 1–12, darf über den Jahreswechsel gehen), null = ganzes Jahr, fehlt = noch nicht entschieden */
+const SUMMER = { from: 3, to: 10 };
+const monthOf = d => parse(d).getMonth() + 1;
+const inMonths = (s, m) => s.from <= s.to ? m >= s.from && m <= s.to : m >= s.from || m <= s.to;
+const inSeason = (t, d) => !t.season || inMonths(t.season, monthOf(d));
+const isWindowTask = t => /fenster\s*(putzen|reinigen)/i.test(t.title);
+function seasonSuggested(t) {
+  const text = `${t.title} ${t.roomId ? roomName(t.roomId) : ''}`;
+  return t.recur.type !== 'none' && !/winter/i.test(text) && (isWindowTask(t) || /balkon|terrasse|\bgarten/i.test(text));
+}
+function normSeason(x) {
+  const from = Number(x && x.from), to = Number(x && x.to);
+  const ok = n => Number.isInteger(n) && n >= 1 && n <= 12;
+  return ok(from) && ok(to) && from !== to % 12 + 1 ? { from, to } : null;
+}
+const seasonLabel = x => x.from === x.to ? `nur ${MONTHS[x.from - 1]}` : `${MONTHS[x.from - 1]} bis ${MONTHS[x.to - 1]}`;
+/* Termin außerhalb der Saison → erster passender Termin im ersten Saisonmonat.
+   Seltene Aufgaben mit gleichem Wochentag im Monat kommen in verschiedene Wochen. */
+function seasonShift(t, d, s = state) {
+  if (inSeason(t, d)) return d;
+  const r = t.recur; const base = parse(d); const m0 = t.season.from - 1;
+  const y = base.getFullYear() + (base.getMonth() > m0 ? 1 : 0);
+  const start = toStr(new Date(y, m0, 1));
+  const hasWd = x => x.weekday !== undefined && x.weekday !== null && x.weekday !== '';
+  const slot = x => JSON.stringify([x.season.from, hasWd(x.recur) ? [Number(x.recur.weekday), Number(x.recur.nth)] : null]);
+  const i = s.tasks.findIndex(x => x.id === t.id);
+  const rank = s.tasks.slice(0, i < 0 ? s.tasks.length : i).filter(x => isOpen(x) && x.season && !['daily', 'weekly'].includes(x.recur.type) && slot(x) === slot(t)).length;
+  let x = start;
+  if (r.type === 'weekly') { const ds = Array.isArray(r.days) && r.days.length > 1 ? r.days : hasWd(r) ? [Number(r.weekday)] : null; if (ds) while (!ds.includes(dow(x))) x = addDays(x, 1); }
+  else if (MONTH_STEP[r.type] && hasWd(r) && r.nth) x = nthWeekday(y, m0, Number(r.weekday), (Math.min(4, Number(r.nth)) - 1 + rank) % 4 + 1);
+  else if (r.type !== 'daily') x = addDays(start, rank * 2 % 14);
+  return dow(x) === 0 && s.settings.sundayFree && !t.sundayOk ? addDays(x, 1) : x;
+}
+
+/* Nächste Wiederholung strikt nach dem Termin d, innerhalb der Saison */
 function stepFrom(t, d) {
+  const x = stepRaw(t, d);
+  return x && seasonShift(t, x);
+}
+function stepRaw(t, d) {
   const r = t.recur || { type: 'none' };
   const n = Math.max(1, Number(r.interval) || 1);
   if (r.type === 'daily') return allowedDate(t, addDays(d, 1));
@@ -1012,11 +1052,13 @@ function occurrences(t, from, to) {
   return out;
 }
 
-/* Tägliche Aufgaben stauen sich nicht: gestern verpasst = heute neu */
+/* Tägliche Aufgaben stauen sich nicht: gestern verpasst = heute neu.
+   Ist die Saison vorbei, ruht eine offene Aufgabe bis zur nächsten, statt überfällig zu werden. */
 function rollDaily() {
   const T = today(); let changed = false;
   for (const t of state.tasks) {
-    if (isOpen(t) && t.recur.type === 'daily' && t.due < T) { t.due = allowedDate(t, T); changed = true; }
+    if (isOpen(t) && t.recur.type === 'daily' && t.due < T) { t.due = seasonShift(t, allowedDate(t, T)); changed = true; }
+    else if (isOpen(t) && t.season && t.due < T && !inSeason(t, T)) { t.due = seasonShift(t, T); changed = true; }
   }
   if (changed) save();
 }
@@ -1377,8 +1419,9 @@ function restartPlan() {
   for (const t of state.tasks) if (!restIds.has(t.id)) for (const d of occurrences(t, days[0], days[13])) used[d] += t.minutes;
   const spread = [];
   for (const t of rest.sort((a, b) => b.priority - a.priority || a.due.localeCompare(b.due))) {
-    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && (!weekly(t) || d < next.get(t.id)));
+    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d) && (!weekly(t) || d < next.get(t.id)));
     const best = ok.sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
+    if (!best) { spread.push({ t, to: seasonShift(t, allowedDate(t, days[0])) }); continue; } // Saison endet gerade
     used[best] += t.minutes; spread.push({ t, to: best });
   }
   const byDate = (a, b) => a.to.localeCompare(b.to);
@@ -1397,6 +1440,40 @@ function openRestart() {
     <div class="row-actions" style="margin-top:20px"><button class="btn btn-primary" data-a="restartApply">So neu anfangen</button><button class="btn btn-ghost" data-a="closeSheet">Abbrechen</button></div>`);
 }
 
+/* ---------- Winterpause ---------- */
+const seasonUndecided = () => inMonths(SUMMER, monthOf(today())) ? [] : state.tasks.filter(t => isOpen(t) && t.season === undefined && seasonSuggested(t));
+/* Setzt die Saison und plant um. Gibt eine Funktion zum Rückgängigmachen zurück. */
+function setSeason(tasks, season) {
+  const T = today();
+  const before = tasks.map(t => ({ t, season: t.season, due: t.due }));
+  for (const t of tasks) {
+    const paused = t.season && !inSeason(t, T);
+    t.season = season ? { ...season } : null;
+    // Überfälliges bleibt innerhalb der Saison überfällig, sonst zählt der Termin (frühestens heute)
+    if (season) { const d = t.due < T ? T : t.due; if (!inSeason(t, d)) t.due = seasonShift(t, d); }
+    else if (paused && t.recur.weekday !== undefined && t.recur.weekday !== null && t.recur.weekday !== '') t.due = firstDue(t.recur, T, !sundayAllowed(t));
+  }
+  save();
+  return () => { for (const b of before) { if (b.season === undefined) delete b.t.season; else b.t.season = b.season; b.t.due = b.due; } save(); render(); };
+}
+/* Im Januar einmal an die kleine Version für die Fenster erinnern (nur auf Wunsch) */
+function winterMiniTask() {
+  const T = today(); const y = T.slice(0, 4);
+  if (!state.settings.winterMini || monthOf(T) !== 1 || state.meta.winterMiniSkip === y) return null;
+  if (dow(T) === 0 && state.settings.sundayFree) return null;
+  return state.tasks.find(t => isOpen(t) && isWindowTask(t) && t.season && !inSeason(t, T)
+    && !state.log.some(l => l.taskId === t.id && l.date.startsWith(y) && (l.type === 'min' || l.type === 'done'))) || null;
+}
+function winterSection() {
+  const ts = state.tasks.filter(t => isOpen(t) && (t.season || seasonSuggested(t)));
+  if (!ts.length) return '';
+  const win = ts.some(t => t.season && isWindowTask(t) && !inMonths(t.season, 1));
+  return `<section class="section" id="winterSec"><div class="section-head"><h2 class="h2">Winterpause</h2></div>
+    <p class="note" style="margin-top:-4px">Markierte Aufgaben ruhen außerhalb ihrer Saison und werden nicht überfällig. Andere Monate und weitere Aufgaben stellst du beim Bearbeiten einer Aufgabe ein.</p>
+    <div class="chips" style="margin-top:12px">${ts.map(t => `<button type="button" class="chip ${t.season ? 'on' : ''}" data-a="seasonToggle" data-id="${t.id}" aria-pressed="${!!t.season}">${esc(t.title)}${t.season ? ` · ${seasonLabel(t.season)}` : ''}</button>`).join('')}</div>
+    ${win ? `<label class="check-line" style="margin-top:10px"><input type="checkbox" data-ch="winterMini" ${state.settings.winterMini ? 'checked' : ''}><span>Im Januar einmal an ein Fenster von innen erinnern</span></label>` : ''}</section>`;
+}
+
 /* Tag erleichtern: Nicht-Dringendes auf Tage mit freier Zeit legen */
 /* Überfällige auf die nächsten 7 Tage verteilen, jeweils auf den Tag mit der meisten freien Zeit */
 function spreadOverdue(tasks) {
@@ -1405,7 +1482,7 @@ function spreadOverdue(tasks) {
   const used = Object.fromEntries(days.map(d => [d, d === T ? p.usedMin + p.focusMin : (load[d]?.min || 0)]));
   const moves = [];
   for (const t of tasks.filter(t => t.recur.type !== 'daily').slice(0, 10)) {
-    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
+    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (inSeason(t, d) || d === T) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
     if (!ok.length) continue;
     const best = ok.slice().sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     used[best] += t.minutes; moves.push({ t, to: best });
@@ -1421,7 +1498,7 @@ function lightenSuggestions() {
   for (const t of cands) {
     let d = addDays(T, 1);
     while (d <= horizon) {
-      const ok = !(dow(d) === 0 && !sundayAllowed(t));
+      const ok = !(dow(d) === 0 && !sundayAllowed(t)) && inSeason(t, d);
       const used = load[d]?.min || 0;
       const nextOcc = t.recur.type !== 'none' ? regularFrom(t, addDays(T, 1)) : null;
       if (nextOcc && d >= nextOcc) break; // nicht über die nächste Wiederholung hinaus
@@ -1433,7 +1510,8 @@ function lightenSuggestions() {
 }
 
 /* Wiederholungslabel */
-function recurLabel(t) {
+function recurLabel(t) { return rhythmLabel(t) + (t.season ? `, ${seasonLabel(t.season)}` : ''); }
+function rhythmLabel(t) {
   const r = t.recur || { type: 'none' }; const n = Number(r.interval) || 1;
   const hasWd = r.weekday !== undefined && r.weekday !== null && r.weekday !== '';
   switch (r.type) {
@@ -1541,9 +1619,13 @@ function viewToday() {
   if (!storageOK) banners.push(`<div class="banner alert">${I('info')}<div>Speichern ist gerade nicht möglich. Exportiere ein Backup in den Einstellungen.</div></div>`);
   const restart = restartDue();
   if (restart) banners.push(`<div class="banner" id="restartHint">${I('leaf')}<div><strong class="banner-title">Willkommen zurück</strong>Seit ${plural(daysInactive(), 'Tag', 'Tagen')} ist nichts abgehakt, ${plural(overdueTasks().length, 'Aufgabe ist', 'Aufgaben sind')} liegen geblieben. Sollen wir neu anfangen? Du musst nichts nachholen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="restart">Neu anfangen</button><button class="btn btn-ghost btn-sm" data-a="snoozeRestart">Später</button></div></div></div>`);
+  const pause = seasonUndecided();
+  if (pause.length) banners.push(`<div class="banner" id="seasonHint">${I('leaf')}<div><strong class="banner-title">Winterpause einlegen?</strong>Bei Regen und Schnee lohnt sich das kaum: ${esc(pause.map(t => t.title).join(', '))}. Ich lasse ${pause.length === 1 ? 'die Aufgabe' : 'die Aufgaben'} von November bis Februar ruhen und plane im März weiter.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="seasonAccept">Winterpause</button><button class="btn btn-ghost btn-sm" data-a="seasonDecline">Nein danke</button></div></div></div>`);
+  const mini = winterMiniTask();
+  if (mini) banners.push(`<div class="banner" id="winterMini">${I('feather')}<div><strong class="banner-title">Kleine Winterversion</strong>${esc(mini.title)}: nur innen und nur das Fenster, das du am meisten siehst. Fünf Minuten reichen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="winterMiniDone" data-id="${mini.id}">Erledigt</button><button class="btn btn-ghost btn-sm" data-a="winterMiniSkip">Dieses Jahr nicht</button></div></div></div>`);
   const showInstall = installHintApplies() && !(state.meta.installSnooze && state.meta.installSnooze > T);
   if (showInstall) banners.push(installHintHtml('today'));
-  else if (backupDue()) {
+  else if (!pause.length && backupDue()) {
     const ago = state.meta.lastBackup ? `Die letzte Sicherung ist ${plural(diffDays(state.meta.lastBackup, T), 'Tag', 'Tage')} her.` : 'Du hast noch keine Sicherung gemacht.';
     banners.push(`<div class="banner" id="backupHint">${I('download')}<div><strong class="banner-title">Zeit für ein Backup</strong>Deine Daten liegen nur auf diesem Gerät. ${ago}<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="exportFile">${I('download', 'i-sm')}Jetzt sichern</button><button class="btn btn-ghost btn-sm" data-a="snoozeBackup">Später</button></div></div></div>`);
   }
@@ -2295,6 +2377,7 @@ function viewSettings() {
     </section>
   </form>
   ${rhythmSection()}
+  ${winterSection()}
   <section class="section"><div class="section-head"><h2 class="h2">Backup</h2></div>
     <p class="note">Dein Haushalt als Datei oder Text. Bewahre ihn an einem sicheren Ort auf, zum Beispiel in iCloud Drive, oder übertrage ihn auf ein anderes Gerät. ${state.meta.lastBackup ? `Letzte Sicherung: ${state.meta.lastBackup === today() ? 'heute' : fmtLong(state.meta.lastBackup)}.` : 'Noch keine Sicherung.'}</p>
     <div class="row-actions" style="margin:12px 0 22px"><button class="btn btn-soft" data-a="exportFile">${I('download', 'i-sm')}Als Datei sichern</button><button class="btn btn-ghost" data-a="exportShow">${I('copy', 'i-sm')}Als Text kopieren</button></div>
@@ -2511,6 +2594,7 @@ function taskForm(t, preset = {}) {
     recur: preset.recur ? { ...preset.recur } : { type: preset.recurType || 'none', interval: 1, weekday: preset.weekday }, due: preset.due || today(), notes: '', products: preset.products || [], applianceIds: preset.applianceIds || [], sundayOk: !!preset.sundayOk
   };
   const r = x.recur; const rt = r.type;
+  const sv = x.season || SUMMER; const sm = !x.season ? 'all' : sv.from === SUMMER.from && sv.to === SUMMER.to ? 'summer' : 'custom';
   const hasAlign = r.nth && r.weekday !== undefined && r.weekday !== null && r.weekday !== '';
   const roomOpts = `<option value="">Ganze Wohnung</option>` + state.rooms.map(rm => `<option value="${rm.id}" ${x.roomId === rm.id ? 'selected' : ''}>${esc(rm.name)}</option>`).join('');
   const html = `<form data-f="task" novalidate>
@@ -2528,6 +2612,8 @@ function taskForm(t, preset = {}) {
     <div class="recur-monthly ${['monthly', 'quarterly', 'halfyear', 'yearly'].includes(rt) ? '' : 'hidden'}">
       <div class="field recur-monthonly ${rt === 'monthly' ? '' : 'hidden'}"><label for="tf-im">Alle … Monate</label><input class="input" id="tf-im" name="intervalM" type="number" min="1" max="12" value="${rt === 'monthly' ? r.interval || 1 : 1}"></div>
       <label class="check-line"><input type="checkbox" name="align" ${hasAlign || isNew ? 'checked' : ''}><span>Gleicher Wochentag im Monat wie der Termin (z. B. 2. Samstag)</span></label></div>
+    <div class="field" style="margin-top:14px"><label for="tf-season">Saison</label><select class="input" id="tf-season" name="seasonMode" data-ch="seasonMode">${[['all', 'Ganzes Jahr'], ['summer', 'Winterpause (März bis Oktober)'], ['custom', 'Eigene Monate']].map(([k, l]) => `<option value="${k}" ${sm === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="grid-2 season-custom ${sm === 'custom' ? '' : 'hidden'}">${[['seasonFrom', 'Von', sv.from], ['seasonTo', 'Bis', sv.to]].map(([n, l, v]) => `<div class="field"><label for="tf-${n}">${l}</label><select class="input" id="tf-${n}" name="${n}">${MONTHS.map((mo, i) => `<option value="${i + 1}" ${v === i + 1 ? 'selected' : ''}>${mo}</option>`).join('')}</select></div>`).join('')}</div>
     <label class="check-line"><input type="checkbox" name="sundayOk" ${x.sundayOk ? 'checked' : ''}><span>Darf auf einen Sonntag fallen</span></label>
     <div class="err" data-err="sunday"></div>
     <div class="field" style="margin-top:14px"><label for="tf-prod">Produkte</label><input class="input" id="tf-prod" name="products" list="prodList" maxlength="200" value="${esc(x.products.join(', '))}" placeholder="Mit Komma trennen"><datalist id="prodList">${state.inventory.map(i => `<option>${esc(i.name)}</option>`).join('')}</datalist></div>
@@ -2551,6 +2637,7 @@ function readTaskForm(f) {
     recurType: fd.get('recurType'), due: fd.get('due'), wds: fd.getAll('wd').map(Number), intervalW: Number(fd.get('intervalW') || 1), intervalM: Number(fd.get('intervalM') || 1),
     align: !!fd.get('align'), sundayOk: !!fd.get('sundayOk'),
     products: String(fd.get('products') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 12),
+    season: fd.get('seasonMode') === 'summer' ? { ...SUMMER } : fd.get('seasonMode') === 'custom' ? normSeason({ from: fd.get('seasonFrom'), to: fd.get('seasonTo') }) : null,
     applianceIds: fd.getAll('app'), notes: String(fd.get('notes') || '').trim()
   };
 }
@@ -2913,6 +3000,23 @@ const actions = {
     catch (_) { actions.exportShow(); }
   },
   snoozeInstall: () => { state.meta.installSnooze = addDays(today(), 3); save(); render(); },
+  seasonAccept: () => {
+    const ts = seasonUndecided(); if (!ts.length) return;
+    const undo = setSeason(ts, SUMMER); render(); toast('Ruht bis März', { label: 'Rückgängig', fn: undo });
+  },
+  seasonDecline: () => { for (const t of seasonUndecided()) t.season = null; save(); render(); toast('Alles bleibt wie bisher'); },
+  seasonToggle: el => {
+    const t = taskById(el.dataset.id); if (!t) return;
+    const undo = setSeason([t], t.season ? null : SUMMER); render();
+    toast(`Nächster: ${fmtDate(t.due)}`, { label: 'Rückgängig', fn: undo });
+  },
+  winterMiniDone: el => {
+    const t = taskById(el.dataset.id); if (!t) return;
+    // Zählt im Verlauf, der Termin im Frühling bleibt stehen
+    const e = { id: uid(), taskId: t.id, title: t.title, roomId: t.roomId, date: today(), ts: Date.now(), minutes: 5, type: 'min', prevDue: t.due, prevDone: false };
+    state.log.push(e); save(); render(); toast('Erledigt, das zählt', { label: 'Rückgängig', fn: () => { undoLog(e.id); render(); } });
+  },
+  winterMiniSkip: () => { state.meta.winterMiniSkip = today().slice(0, 4); save(); render(); },
   restart: () => openRestart(),
   snoozeRestart: () => { state.meta.restartSnooze = addDays(today(), 1); save(); render(); },
   restartApply: () => {
@@ -2942,7 +3046,7 @@ const actions = {
     const d = RHYTHM_DEFS.find(x => x.key === el.dataset.k); if (!d) return;
     const ts = state.tasks.filter(t => !t.done && d.match(t)); if (!ts.length) return;
     const before = ts.map(t => ({ t, recur: { ...t.recur }, due: t.due }));
-    for (const t of ts) { t.recur = rhythmRecur(el.dataset.v, t); t.due = firstDue(t.recur, today(), state.settings.sundayFree && !t.sundayOk); }
+    for (const t of ts) { t.recur = rhythmRecur(el.dataset.v, t); t.due = seasonShift(t, firstDue(t.recur, today(), state.settings.sundayFree && !t.sundayOk)); }
     save(); render();
     toast(`${d.label}: ${(d.opts.find(o => o[0] === el.dataset.v) || [, ''])[1].toLowerCase()}`, { label: 'Rückgängig', fn: () => { before.forEach(b => { b.t.recur = b.recur; b.t.due = b.due; }); save(); render(); } });
   },
@@ -2998,6 +3102,8 @@ const changes = {
     f.querySelector('.recur-monthly').classList.toggle('hidden', !['monthly', 'quarterly', 'halfyear', 'yearly'].includes(v));
     f.querySelector('.recur-monthonly').classList.toggle('hidden', v !== 'monthly');
   },
+  seasonMode: el => { el.closest('form').querySelector('.season-custom').classList.toggle('hidden', el.value !== 'custom'); },
+  winterMini: el => { state.settings.winterMini = el.checked; save(); },
   applyTemplate: el => {
     const tp = state.templates.find(x => x.id === el.value); if (!tp) return;
     const f = el.closest('form');
@@ -3066,8 +3172,16 @@ const forms = {
     }
     if (!ok) { const first = f.querySelector('.invalid'); if (first) first.focus(); return; }
     const data = { title: v.title, roomId: v.roomId, minutes: v.minutes, minVersion: v.minVersion, priority: v.priority, recur, due, notes: v.notes, products: v.products, applianceIds: v.applianceIds, sundayOk: v.sundayOk };
-    if (v.id) { const t = taskById(v.id); if (!t) { toast('Aufgabe nicht gefunden.'); closeSheet(); return; } Object.assign(t, data); toast('Gespeichert'); }
-    else { state.tasks.push({ id: uid(), active: true, done: false, created: today(), ...data }); toast(`Angelegt für ${fmtRel(due)}`); }
+    const old = v.id ? taskById(v.id) : null;
+    if (v.season || (old && old.season !== undefined)) data.season = v.season; // „Ganzes Jahr“ unverändert: weiter unentschieden
+    // Nur bei neu gesetzter Saison umplanen, ein bewusst gewählter Wintertermin bleibt sonst stehen
+    let shifted = '';
+    if (v.season && JSON.stringify(v.season) !== JSON.stringify((old && old.season) || null)) {
+      const to = seasonShift({ id: v.id, ...data }, due);
+      if (to !== due) { data.due = due = to; shifted = `Ruht bis zur Saison: ${fmtLong(to)}`; }
+    }
+    if (v.id) { const t = taskById(v.id); if (!t) { toast('Aufgabe nicht gefunden.'); closeSheet(); return; } Object.assign(t, data); toast(shifted || 'Gespeichert'); }
+    else { state.tasks.push({ id: uid(), active: true, done: false, created: today(), ...data }); toast(shifted || `Angelegt für ${fmtRel(due)}`); }
     save(); closeSheet(); render();
   },
   reschedule: f => {
@@ -3537,6 +3651,10 @@ function buildPlan(a) {
     for (const sp of rob.specs) s.tasks.push(specTask(sp, T0, st.sundayFree));
     for (const [name, category, unit] of rob.inv) s.inventory.push({ id: uid(), name, category, kind: 'consumable', qty: null, min: 1, unit, note: '' });
   }
+
+  // Draußen und Fenster: im Winter Pause, danach verteilt weiter
+  const outRooms = [R('balkon'), R('garten')].filter(Boolean);
+  for (const t of s.tasks) if (isWindowTask(t) || outRooms.includes(t.roomId)) { t.season = { ...SUMMER }; t.due = seasonShift(t, t.due, s); }
 
   // Vorräte: unbekannte Mengen bleiben leer, nur Fehlendes ist 0
   const missing = new Set(a.missing || []);
