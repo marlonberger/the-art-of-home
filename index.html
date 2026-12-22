@@ -293,6 +293,14 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .quick{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:22px 0 0;font-size:14.5px;color:var(--text-2)}
 .quick span{margin-right:6px}
 .quick + .today-grid{margin-top:34px}
+.cal-day.hol:not(.sel) .n{color:var(--sage-ink)}
+.verse{margin:0;padding:2px 0 2px 18px;border-left:2px solid var(--bronze)}
+.verse blockquote{margin:0;font-family:var(--serif);font-style:italic;font-size:22px;line-height:1.35}
+.verse figcaption{margin-top:10px;font-size:12.5px;color:var(--text-2)}
+.feast-text{margin-top:22px;font-size:15.5px;line-height:1.65}
+.feast-text p{margin:0 0 12px}
+#feastCard{margin-top:26px}
+#feastCard .link-btn{margin:10px 0 0 20px}
 .today-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media (min-width:1180px){.today-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px}.today-grid > div > .section:first-child{margin-top:0}}
 .page-head + .section, .page-head + .today-grid > div:first-child > .section:first-child{margin-top:0}
@@ -595,7 +603,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '26'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '27'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -889,7 +897,7 @@ const ui = {
 function defaults() {
   return {
     version: 1,
-    settings: { name: '', weekdayMinutes: 30, saturdayMinutes: 90, sundayMinutes: 5, reminderTime: '18:00', notify: false, theme: 'auto', sundayFree: true, robotVacuum: 'corners', robotMop: 'normal' },
+    settings: { name: '', weekdayMinutes: 30, saturdayMinutes: 90, sundayMinutes: 5, reminderTime: '18:00', notify: false, theme: 'auto', sundayFree: true, birthday: '', verses: true, holidays: [...HOLIDAYS_DEFAULT], robotVacuum: 'corners', robotMop: 'normal' },
     meta: { created: today(), lastNotified: '' },
     rooms: [], tasks: [], log: [], laundry: [], inventory: [], appliances: [], organize: [], templates: [], consumption: [],
     groceries: { list: [], stock: [], recent: [] },
@@ -938,6 +946,8 @@ function normalize(s) {
   st.weekdayMinutes = clamp(Number(st.weekdayMinutes) || 30, 5, 600);
   st.saturdayMinutes = clamp(Number(st.saturdayMinutes) || 0, 0, 600);
   st.sundayMinutes = clamp(Number(st.sundayMinutes) || 0, 0, 600);
+  if (!isDateStr(st.birthday)) st.birthday = '';
+  st.holidays = Array.isArray(st.holidays) ? HOLIDAY_GROUPS.map(g => g[0]).filter(g => st.holidays.includes(g)) : [...HOLIDAYS_DEFAULT];
   if (!/^\d{2}:\d{2}$/.test(st.reminderTime)) st.reminderTime = '18:00';
   if (!['corners', 'normal', 'never'].includes(st.robotVacuum)) st.robotVacuum = 'corners';
   if (!['normal', 'monthly', 'never'].includes(st.robotMop)) st.robotMop = 'normal';
@@ -974,6 +984,118 @@ const roomName = id => (id && roomById(id)) ? roomById(id).name : 'Ganze Wohnung
 const sundayAllowed = t => !state.settings.sundayFree || !!t.sundayOk;
 const isOpen = t => t.active !== false && !t.done;
 const effMinutes = (t, min) => min ? Math.min(5, t.minutes) : t.minutes;
+
+/* ---------- Feiertage: freie Tage wie der Sonntag, einstellbar in Gruppen ---------- */
+const HOLIDAY_GROUPS = [['xmas', 'Weihnachten (24. bis 26.)'], ['nye', 'Silvester und Neujahr'], ['easter', 'Ostern (Karfreitag bis Montag)'], ['other', '1. Mai, Himmelfahrt, Pfingsten, 3. Oktober'], ['bday', 'Mein Geburtstag']];
+const HOLIDAYS_DEFAULT = ['xmas', 'nye', 'easter', 'bday'];
+const holidayCache = {};
+function holidaysOf(y) {
+  if (holidayCache[y]) return holidayCache[y];
+  // Ostersonntag nach der gregorianischen Osterformel
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114; const easter = toStr(new Date(y, Math.floor(n / 31) - 1, n % 31 + 1));
+  const H = (g2, name, wish) => ({ group: g2, name, wish }); const E = x => addDays(easter, x);
+  return holidayCache[y] = {
+    [`${y}-01-01`]: H('nye', 'Neujahr', 'Frohes neues Jahr.'), [`${y}-12-31`]: H('nye', 'Silvester', 'Komm gut ins neue Jahr.'),
+    [`${y}-12-24`]: H('xmas', 'Heiligabend', 'Frohe Weihnachten.'), [`${y}-12-25`]: H('xmas', '1. Weihnachtstag', 'Frohe Weihnachten.'), [`${y}-12-26`]: H('xmas', '2. Weihnachtstag', 'Frohe Weihnachten.'),
+    [E(-2)]: H('easter', 'Karfreitag', 'Hab einen ruhigen Tag.'), [E(-1)]: H('easter', 'Karsamstag', 'Frohe Ostern.'), [E(0)]: H('easter', 'Ostersonntag', 'Frohe Ostern.'), [E(1)]: H('easter', 'Ostermontag', 'Frohe Ostern.'),
+    [`${y}-05-01`]: H('other', 'Tag der Arbeit', 'Schönen Feiertag.'), [`${y}-10-03`]: H('other', 'Tag der Deutschen Einheit', 'Schönen Feiertag.'),
+    [E(39)]: H('other', 'Christi Himmelfahrt', 'Schönen Feiertag.'), [E(49)]: H('other', 'Pfingstsonntag', 'Schöne Pfingsten.'), [E(50)]: H('other', 'Pfingstmontag', 'Schöne Pfingsten.')
+  };
+}
+function holiday(d) {
+  if (isBirthday(d) && (state.settings.holidays || []).includes('bday')) return { group: 'bday', name: 'Dein Geburtstag', wish: 'Alles Gute zum Geburtstag!' };
+  const h = holidaysOf(Number(d.slice(0, 4)))[d]; return h && (state.settings.holidays || []).includes(h.group) ? h : null;
+}
+/* Vers und kurzer Text je Feiertag. Verse wörtlich nach Schlachter 2000, © Genfer Bibelgesellschaft. */
+const FEAST_TEXTS = {
+  'Heiligabend': { title: 'Frohe Weihnachten', ref: 'Lukas 2,10–11', verse: 'Fürchtet euch nicht! Denn siehe, ich verkündige euch große Freude, die dem ganzen Volk widerfahren soll. Denn euch ist heute in der Stadt Davids der Retter geboren, welcher ist Christus, der Herr.',
+    text: ['Heute muss nichts mehr glänzen. Die erste Weihnacht fand in einem Stall statt, ohne aufgeräumte Zimmer und ohne perfekten Plan. Und doch war alles da, worauf es ankam.', 'Zünde eine Kerze an, setz dich hin und lass die Freude ankommen. Gott kommt nicht erst, wenn alles fertig ist. Er kommt mitten hinein.', 'Ich wünsche dir einen gesegneten Heiligen Abend.'] },
+  '1. Weihnachtstag': { title: 'Gott ist nah', ref: 'Johannes 1,14', verse: 'Und das Wort wurde Fleisch und wohnte unter uns; und wir sahen seine Herrlichkeit, eine Herrlichkeit als des Eingeborenen vom Vater, voller Gnade und Wahrheit.',
+    text: ['Gott hat sich nicht aus der Ferne gemeldet. Er ist eingezogen, mitten ins ganz normale Leben, mit Hunger und Müdigkeit, mit Lachen und Tränen.', 'Auch deine vier Wände sind ihm nicht zu gewöhnlich. Genieß heute das Essen, die Menschen um dich herum oder einfach die Stille.'] },
+  '2. Weihnachtstag': { title: 'Ein Tag zum Nachklingen', ref: '1. Johannes 4,9', verse: 'Darin ist die Liebe Gottes zu uns geoffenbart worden, dass Gott seinen eingeborenen Sohn in die Welt gesandt hat, damit wir durch ihn leben sollen.',
+    text: ['Das Fest wird leiser, das Geschenk bleibt. Du musst dir diese Liebe nicht verdienen, auch nicht mit einer ordentlichen Wohnung.', 'Lass liegen, was liegen darf. Heute ist noch einmal Zeit für einen Spaziergang, ein gutes Gespräch oder das Sofa.'] },
+  'Silvester': { title: 'Danke für dieses Jahr', ref: 'Psalm 103,2', verse: 'Lobe den HERRN, meine Seele, und vergiss nicht, was er dir Gutes getan hat!',
+    text: ['Bevor das neue Jahr beginnt, schau einen Moment zurück. Was war schön? Wer hat dir gutgetan? Wo bist du getragen worden, ohne es gleich zu merken?', 'Und was offen geblieben ist, darf offen bleiben. Du musst dieses Jahr nicht fertig aufräumen, um es loszulassen. Leg es in Gottes Hände.', 'Komm behütet hinüber.'] },
+  'Neujahr': { title: 'Ein neuer Anfang', ref: 'Klagelieder 3,22–23', verse: 'Gnadenbeweise des HERRN sind’s, dass wir nicht gänzlich aufgerieben wurden, denn seine Barmherzigkeit ist nicht zu Ende; sie ist jeden Morgen neu, und deine Treue ist groß!',
+    text: ['Vor dir liegt ein Jahr wie ein leerer, heller Raum. Noch steht nichts darin, und du musst ihn heute nicht einrichten.', 'Vielleicht hast du dir viel vorgenommen, vielleicht auch gar nichts. Beides ist gut. Denn das Schönste an diesem Morgen ist nicht, was du daraus machst, sondern was dir geschenkt wird: Gottes Barmherzigkeit ist neu. Heute, morgen und auch an dem Tag im Februar, an dem kein Vorsatz mehr hält.', 'Geh das Jahr in kleinen Schritten. Ein Tag, ein Handgriff, ein Dankeschön nach dem anderen. Und wenn etwas liegen bleibt, fang einfach wieder an.', 'Ich wünsche dir ein gesegnetes neues Jahr, Frieden in deinem Zuhause und Menschen, die gern zu dir kommen.'] },
+  'Karfreitag': { title: 'Ein stiller Tag', ref: 'Jesaja 53,5', verse: 'Doch er wurde um unserer Übertretungen willen durchbohrt, wegen unserer Missetaten zerschlagen; die Strafe lag auf ihm, damit wir Frieden hätten, und durch seine Wunden sind wir geheilt worden.',
+    text: ['Heute darf es still sein. Jesus hat getragen, was wir nicht tragen konnten.', 'Du musst nichts leisten und nichts gutmachen. Nimm dir einen Moment und lass diesen Frieden bei dir ankommen.'] },
+  'Karsamstag': { title: 'Der Tag dazwischen', ref: 'Klagelieder 3,26', verse: 'Gut ist’s, schweigend zu warten auf die Rettung des HERRN.',
+    text: ['Zwischen Karfreitag und Ostern liegt ein Tag, an dem scheinbar nichts geschieht. Solche Tage kennt jeder.', 'Warten ist nicht verlorene Zeit. Der Morgen kommt.'] },
+  'Ostersonntag': { title: 'Er ist auferstanden', ref: 'Matthäus 28,5–6', verse: 'Fürchtet ihr euch nicht! Ich weiß wohl, dass ihr Jesus, den Gekreuzigten, sucht. Er ist nicht hier, denn er ist auferstanden, wie er gesagt hat. Kommt her, seht den Ort, wo der Herr gelegen hat!',
+    text: ['Das Grab ist leer, und damit ist alles anders. Kein Ende muss mehr das letzte Wort haben.', 'Mach heute die Fenster weit auf und lass das Licht herein. Nicht zum Putzen, sondern zum Feiern.', 'Frohe und gesegnete Ostern.'] },
+  'Ostermontag': { title: 'Hoffnung, die bleibt', ref: 'Johannes 11,25', verse: 'Ich bin die Auferstehung und das Leben. Wer an mich glaubt, wird leben, auch wenn er stirbt …',
+    text: ['Ostern ist mehr als ein Wochenende. Die Hoffnung geht mit in den Dienstag, in den Alltag, in die ganz normalen Tage.', 'Genieß den freien Tag, am besten ein Stück davon draußen.'] },
+  'Tag der Arbeit': { title: 'Arbeit und Ruhe', ref: 'Kolosser 3,23', verse: 'Und alles, was ihr tut, das tut von Herzen, als für den Herrn und nicht für Menschen …',
+    text: ['Auch das Kleine zählt, das niemand sieht: der Abwasch, die gefaltete Wäsche, das gemachte Bett.', 'Heute darf die Arbeit ruhen. Danke für alles, was du sonst tust.'] },
+  'Christi Himmelfahrt': { title: 'Nicht allein', ref: 'Matthäus 28,20', verse: 'Und siehe, ich bin bei euch alle Tage bis an das Ende der Weltzeit!',
+    text: ['Alle Tage, das heißt: auch die vollen, die müden und die, an denen nichts gelingt.', 'Schau heute einmal in den Himmel. Du bist nicht allein unterwegs.'] },
+  'Pfingstsonntag': { title: 'Frischer Wind', ref: 'Apostelgeschichte 1,8', verse: '… ihr werdet Kraft empfangen, wenn der Heilige Geist auf euch gekommen ist, und ihr werdet meine Zeugen sein in Jerusalem und in ganz Judäa und Samaria und bis an das Ende der Erde!',
+    text: ['Aus ängstlichen Menschen hinter verschlossenen Türen wurden mutige. Nicht aus eigener Kraft, sie wurde ihnen geschenkt.', 'Öffne ein Fenster, atme durch und bitte um das, was dir gerade fehlt.'] },
+  'Pfingstmontag': { title: 'Was wachsen darf', ref: 'Galater 5,22', verse: 'Die Frucht des Geistes aber ist Liebe, Freude, Friede, Langmut, Freundlichkeit, Güte, Treue, Sanftmut, Selbstbeherrschung.',
+    text: ['Frucht macht man nicht, sie wächst. Langsam, oft unbemerkt und jeden Tag ein wenig.', 'Vielleicht entdeckst du heute etwas davon, bei anderen oder bei dir.'] },
+  'Tag der Deutschen Einheit': { title: 'Beieinander', ref: 'Psalm 133,1', verse: 'Siehe, wie fein und wie lieblich ist’s, wenn Brüder in Eintracht beisammen sind!',
+    text: ['Dass Mauern fallen können, ist ein Grund zum Danken. Im Großen und auch zwischen zwei Menschen.', 'Vielleicht ist heute ein guter Tag für einen Anruf, der schon lange fällig ist.'] }
+};
+/* Unabhängig davon, ob der Tag als frei eingestellt ist */
+function feast(d) { const h = holidaysOf(Number(d.slice(0, 4)))[d]; return h && FEAST_TEXTS[h.name] ? { ...FEAST_TEXTS[h.name], name: h.name, date: d } : null; }
+/* Geburtstag: jedes Jahr ein anderer Vers und Text, im Wechsel */
+const BIRTHDAY_TEXTS = [
+  { ref: 'Psalm 139,14', verse: 'Ich danke dir dafür, dass ich erstaunlich und wunderbar gemacht bin; wunderbar sind deine Werke, und meine Seele erkennt das wohl!',
+    text: ['Heute geht es einmal nicht um das, was zu tun ist, sondern um dich. Du bist kein Zufall. Gott hat dich gewollt und wunderbar gemacht, genau so, wie du bist.', 'Lass dich feiern, lass dir helfen und iss das größte Stück Kuchen. Der Abwasch wartet gern bis morgen.', 'Für dein neues Lebensjahr wünsche ich dir Gesundheit, frohe Tage und Menschen, bei denen du dich zu Hause fühlst.'] },
+  { ref: '4. Mose 6,24–26', verse: 'Der HERR segne dich und behüte dich! Der HERR lasse sein Angesicht leuchten über dir und sei dir gnädig! Der HERR erhebe sein Angesicht auf dich und gebe dir Frieden!',
+    text: ['Ein ganzes Jahr liegt hinter dir, mit hellen Tagen und mit solchen, die Kraft gekostet haben. Schön, dass du da bist.', 'Dieser Segen ist alt und doch jeden Tag frisch. Nimm ihn heute ganz persönlich: Gott sieht dich freundlich an.', 'Ich wünsche dir ein Jahr voller Frieden, mit Zeit für das, was dir wichtig ist.'] },
+  { ref: 'Psalm 23,6', verse: 'Nur Güte und Gnade werden mir folgen mein Leben lang, und ich werde bleiben im Haus des HERRN immerdar.',
+    text: ['Stell dir vor, wer dir in dieses neue Lebensjahr nachläuft: nicht die offenen Aufgaben, sondern Güte und Gnade.', 'Mach heute etwas, das dir Freude macht, einfach so. Dein Zuhause ist auch dann schön, wenn Geschenkpapier herumliegt.', 'Ich wünsche dir offene Türen, gute Gespräche und viele Gründe zum Lachen.'] },
+  { ref: 'Psalm 121,7–8', verse: 'Der HERR behüte dich vor allem Übel, er behüte deine Seele; der HERR behüte deinen Ausgang und Eingang von nun an bis in Ewigkeit.',
+    text: ['Wieder ein Jahr, in dem du durch viele Türen gegangen bist, hinaus und wieder nach Hause. Auf jedem dieser Wege warst du behütet.', 'Heute darfst du einfach ankommen. Setz dich, freu dich und lass dir gratulieren.', 'Ich wünsche dir Mut für Neues, Ruhe zwischendurch und immer einen Ort, an dem du willkommen bist.'] }
+];
+function isBirthday(d) {
+  const b = state.settings.birthday; if (!b || d <= b) return false;
+  const y = Number(d.slice(0, 4)); const leap = new Date(y, 1, 29).getMonth() === 1;
+  return d.slice(5) === (b.slice(5) === '02-29' && !leap ? '02-28' : b.slice(5));
+}
+function birthdayFeast(d) {
+  if (!isBirthday(d)) return null;
+  const age = Number(d.slice(0, 4)) - Number(state.settings.birthday.slice(0, 4)); const name = state.settings.name.trim();
+  return { ...BIRTHDAY_TEXTS[Number(d.slice(0, 4)) % BIRTHDAY_TEXTS.length], title: `Alles Gute${name ? `, ${name}` : ''}!`, name: `Dein ${age}. Geburtstag`, date: d, birthday: true };
+}
+function nextFeast() { let d = today(); for (let i = 0; i < 400; i++, d = addDays(d, 1)) { const f = feast(d); if (f) return f; } return null; }
+const verseHtml = f => `<figure class="verse"><blockquote>„${esc(f.verse)}“</blockquote><figcaption>${esc(f.ref)} · Schlachter 2000</figcaption></figure>`;
+function feastSheet(f) {
+  openSheet(f.title, `<p class="eyebrow" style="margin:0 0 14px">${esc(f.name)}</p>${state.settings.verses ? verseHtml(f) : ''}
+    <div class="feast-text">${f.text.map(x => `<p>${esc(x)}</p>`).join('')}</div>
+    <div class="row-actions" style="margin-top:22px"><button class="btn btn-primary" data-a="closeSheet">Danke</button></div>
+    ${state.settings.verses ? '<p class="note" style="margin-top:20px;font-size:12px">Bibeltext: Schlachter 2000, © Genfer Bibelgesellschaft</p>' : ''}`);
+}
+/* Einmal am Feiertag oder Geburtstag beim ersten Öffnen, der Geburtstag geht vor */
+function maybeFeast() {
+  if (!state || ui.onb || sheetOpen()) return;
+  const T = today(); const f = birthdayFeast(T) || (state.settings.verses ? feast(T) : null); if (!f) return;
+  const key = f.birthday ? T + ' geburtstag' : T; if (state.meta.feastSeen === key) return;
+  state.meta.feastSeen = key; save(); feastSheet(f);
+}
+/* Müll und Tiere warten nicht, von Hand gesetzte und einmalige Termine gelten */
+const HOLIDAY_KEEP = /müll|tonne|abfuhr|abholung|katzen|näpfe|\bhund|futter|fütter/i;
+const keepsOnHoliday = t => HOLIDAY_KEEP.test(`${t.title} ${t.notes || ''}`);
+const holidayOff = (t, d) => t.recur.type !== 'none' && t.pin !== d && !keepsOnHoliday(t) && !!holiday(d);
+const sundayOff = (t, d) => dow(d) === 0 && !sundayAllowed(t);
+const dayOff = (t, d) => sundayOff(t, d) || holidayOff(t, d);
+/* Darf die App eine Aufgabe von sich aus auf diesen Tag legen? */
+const canPlace = (t, d) => !sundayOff(t, d) && (keepsOnHoliday(t) || !holiday(d));
+const nextOpenDay = (t, d) => { while (dayOff(t, d)) d = addDays(d, 1); return d; };
+/* Termin auf einem Feiertag: Einkauf davor, alles andere auf die Tage danach verteilt */
+function holidayShift(t, d, after) {
+  if (after && t.recur.type === 'weekly' && /einkauf/i.test(t.title)) {
+    let c = d; while (!canPlace(t, c)) c = addDays(c, -1);
+    return c > after && !isAway(c) ? c : stepRaw(t, d); // vor den Feiertagen schon eingekauft: nächstes reguläres Mal
+  }
+  let x = nextOpenDay(t, d);
+  if (t.recur.type !== 'daily') for (let k = Math.max(0, state.tasks.findIndex(y => y.id === t.id)) % 3; k > 0; k--) x = nextOpenDay(t, addDays(x, 1));
+  return x;
+}
 
 function allowedDate(t, d) { // Sonntag freihalten
   return (dow(d) === 0 && !sundayAllowed(t)) ? addDays(d, 1) : d;
@@ -1017,7 +1139,7 @@ function seasonShift(t, d, s = state) {
 /* Nächste Wiederholung strikt nach dem Termin d, innerhalb der Saison */
 function stepFrom(t, d) {
   const x = stepRaw(t, d);
-  return x && settle(t, x);
+  return x && settle(t, x, d);
 }
 /* ---------- Urlaub ----------
    state.meta.away = { from, to, moves, check, started }: erster und letzter Tag weg.
@@ -1036,10 +1158,12 @@ function awayTarget(t, d, a) {
   const i = Math.max(0, state.tasks.filter(isRareTask).findIndex(x => x.id === t.id));
   return allowedDate(t, addDays(back, 1 + (i % 6) * 2));
 }
-/* Termin so legen, dass er in der Saison und nicht im Urlaub liegt */
-function settle(t, d) {
-  for (let i = 0; i < 4; i++) {
-    const x = seasonShift(t, d); const n = isAway(x) ? awayTarget(t, x, awayPlan()) : x;
+/* Termin so legen, dass er in der Saison, nicht im Urlaub und nicht auf einem Feiertag liegt.
+   after: letzter Termin, der neue liegt immer danach */
+function settle(t, d, after) {
+  for (let i = 0; i < 12; i++) {
+    const x = seasonShift(t, d); let n = isAway(x) ? awayTarget(t, x, awayPlan()) : x;
+    if (holidayOff(t, n)) n = holidayShift(t, n, after);
     if (n === d) break; d = n;
   }
   return d;
@@ -1091,7 +1215,7 @@ function shiftForAway(tasks, a) {
   for (const t of tasks) {
     let to = settle(t, awayTarget(t, t.due, a));
     if (isRareTask(t) && inSeason(t, to)) {
-      const best = days.filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d)).sort((x, y) => (budgetFor(y) - used[y]) - (budgetFor(x) - used[x]) || x.localeCompare(y))[0];
+      const best = days.filter(d => canPlace(t, d) && inSeason(t, d)).sort((x, y) => (budgetFor(y) - used[y]) - (budgetFor(x) - used[x]) || x.localeCompare(y))[0];
       if (best) { to = best; used[best] += t.minutes; }
     }
     a.moves[t.id] = { from: (a.moves[t.id] || {}).from || t.due, to }; t.due = to;
@@ -1172,7 +1296,21 @@ function rollDaily() {
     if (isOpen(t) && t.recur.type === 'daily' && t.due < T) { t.due = settle(t, allowedDate(t, T)); changed = true; }
     else if (isOpen(t) && t.season && t.due < T && !inSeason(t, T)) { t.due = seasonShift(t, T); changed = true; }
   }
+  for (const t of state.tasks) if (isOpen(t) && t.due >= T && holidayOff(t, t.due)) {
+    const from = t.due; t.due = settle(t, from, addDays(T, -1)); t.hol = { from, to: t.due }; changed = true;
+  }
   if (changed) save();
+}
+/* Feiertagsgruppe an- oder abwählen. Beim Abwählen kommen verlegte Termine zurück. */
+function setHoliday(group, on) {
+  const T = today(); const set = new Set(state.settings.holidays || []); if (on) set.add(group); else set.delete(group);
+  state.settings.holidays = HOLIDAY_GROUPS.map(g => g[0]).filter(g => set.has(g));
+  const doneToday = new Set(state.log.filter(l => l.date === T && (l.type === 'done' || l.type === 'min')).map(l => l.taskId));
+  if (!on) for (const t of state.tasks.filter(isOpen)) {
+    if (t.hol && t.due === t.hol.to && t.hol.from >= T && !doneToday.has(t.id)) { t.due = t.hol.from; delete t.hol; }
+    else if (t.recur.type === 'daily' && t.due > T) { const d = settle(t, allowedDate(t, doneToday.has(t.id) ? addDays(T, 1) : T)); if (d < t.due) t.due = d; }
+  }
+  rollDaily(); save();
 }
 
 function budgetFor(d) {
@@ -1205,7 +1343,9 @@ function undoLog(logId) {
 
 function moveTask(id, newDate, kind = 'postponed') {
   const t = taskById(id); if (!t || !isDateStr(newDate)) return null;
-  const target = allowedDate(t, newDate);
+  // Ein ausdrücklich gewähltes Datum gilt auch am Feiertag, „auf morgen“ überspringt ihn
+  if (kind === 'rescheduled') t.pin = newDate; else delete t.pin;
+  const target = kind === 'rescheduled' ? allowedDate(t, newDate) : nextOpenDay(t, newDate);
   const entry = { id: uid(), taskId: t.id, title: t.title, roomId: t.roomId, date: today(), ts: Date.now(), minutes: 0, type: target > t.due ? 'postponed' : 'rescheduled', prevDue: t.due, newDue: target, prevDone: !!t.done };
   if (kind === 'rescheduled' && target <= t.due) entry.type = 'rescheduled';
   state.log.push(entry);
@@ -1219,10 +1359,10 @@ function planDay(T = today()) {
   const doneToday = state.log.filter(l => l.date === T && (l.type === 'done' || l.type === 'min'));
   const usedMin = doneToday.reduce((a, l) => a + (l.minutes || 0), 0);
   const budget = budgetFor(T);
-  const sundayRest = dow(T) === 0 && state.settings.sundayFree;
+  const hol = holiday(T); const sundayRest = !!hol || (dow(T) === 0 && state.settings.sundayFree);
   let pool = state.tasks.filter(t => isOpen(t) && t.due && t.due <= T);
-  const waiting = sundayRest ? pool.filter(t => !sundayAllowed(t)) : [];
-  if (sundayRest) pool = pool.filter(t => sundayAllowed(t));
+  const waiting = sundayRest ? pool.filter(t => dayOff(t, T)) : [];
+  if (sundayRest) pool = pool.filter(t => !dayOff(t, T));
   const score = t => {
     const od = Math.max(0, diffDays(t.due, T));
     return (t.recur.type === 'daily' ? 1000 : 0) + (t.sundayOk ? 900 : 0) + t.priority * 100 + Math.min(od, 30) * 2;
@@ -1238,7 +1378,7 @@ function planDay(T = today()) {
     else extra.push({ t, od, min: false });
   }
   const focusMin = focus.reduce((a, x) => a + effMinutes(x.t, x.min), 0);
-  return { T, light, budget, usedMin, focus, extra, focusMin, doneToday, waiting, sundayRest };
+  return { T, light, budget, usedMin, focus, extra, focusMin, doneToday, waiting, sundayRest, holiday: hol };
 }
 
 /* Geplante Minuten pro Tag (Projektion) */
@@ -1493,7 +1633,9 @@ function daysInactive() {
   const dates = state.log.filter(l => l.type === 'done' || l.type === 'min').map(l => l.date);
   for (const d of [state.meta.lastRestart, state.meta.created]) if (isDateStr(d)) dates.push(d);
   if (!dates.length) return 0;
-  return Math.max(0, diffDays(dates.reduce((a, b) => a > b ? a : b), today()));
+  const last = dates.reduce((a, b) => a > b ? a : b), T = today(); let n = 0;
+  for (let d = addDays(last, 1); d <= T && n < 400; d = addDays(d, 1)) if (!holiday(d)) n++; // Feiertage zählen nicht als Pause
+  return n;
 }
 function restartDue() {
   const m = state.meta;
@@ -1508,7 +1650,7 @@ function restartPlan() {
   const pool = state.tasks.filter(t => isOpen(t) && t.due && t.due <= T && t.recur.type !== 'daily');
   const next = new Map(pool.map(t => [t.id, t.recur.type === 'none' ? null : regularFrom(t, addDays(T, 1))]));
   const usedMin = state.log.filter(l => l.date === T && (l.type === 'done' || l.type === 'min')).reduce((a, l) => a + (l.minutes || 0), 0);
-  const dailyMin = state.tasks.filter(t => isOpen(t) && t.recur.type === 'daily' && t.due <= T && !(dow(T) === 0 && !sundayAllowed(t))).reduce((a, t) => a + effMinutes(t, light), 0);
+  const dailyMin = state.tasks.filter(t => isOpen(t) && t.recur.type === 'daily' && t.due <= T && !dayOff(t, T)).reduce((a, t) => a + effMinutes(t, light), 0);
   let left = Math.min(25, budgetFor(T) - usedMin - dailyMin);
   const value = t => (/küche|bad|wc|toilette/i.test(`${t.roomId ? roomName(t.roomId) : ''} ${t.title}`) ? 150 : 0) + t.priority * 100 + Math.min(diffDays(t.due, T), 30);
   const now = [];
@@ -1516,7 +1658,7 @@ function restartPlan() {
     if (now.length >= 3) break;
     const m = effMinutes(t, light);
     // Wöchentliches, das ohnehin in zwei Tagen dran ist, nicht noch extra heute
-    if (m > 15 || m > left || (dow(T) === 0 && !sundayAllowed(t)) || (weekly(t) && diffDays(T, next.get(t.id)) < 3)) continue;
+    if (m > 15 || m > left || !canPlace(t, T) || (weekly(t) && diffDays(T, next.get(t.id)) < 3)) continue;
     now.push({ t, to: T }); left -= m;
   }
   const chosen = new Set(now.map(x => x.t.id));
@@ -1531,7 +1673,7 @@ function restartPlan() {
   for (const t of state.tasks) if (!restIds.has(t.id)) for (const d of occurrences(t, days[0], days[13])) used[d] += t.minutes;
   const spread = [];
   for (const t of rest.sort((a, b) => b.priority - a.priority || a.due.localeCompare(b.due))) {
-    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d) && !isAway(d) && (!weekly(t) || d < next.get(t.id)));
+    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => canPlace(t, d) && inSeason(t, d) && !isAway(d) && (!weekly(t) || d < next.get(t.id)));
     const best = ok.sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     if (!best) { spread.push({ t, to: seasonShift(t, allowedDate(t, days[0])) }); continue; } // Saison endet gerade
     used[best] += t.minutes; spread.push({ t, to: best });
@@ -1559,7 +1701,7 @@ function quickCandidates(n) {
   const T = today(); const recent = new Set(state.log.filter(l => l.date >= addDays(T, -3) && (l.type === 'done' || l.type === 'min')).map(l => l.taskId));
   const out = [];
   for (const t of state.tasks) {
-    if (!isOpen(t) || !t.due || (dow(T) === 0 && !sundayAllowed(t))) continue;
+    if (!isOpen(t) || !t.due || dayOff(t, T)) continue;
     const daily = t.recur.type === 'daily'; const ahead = diffDays(T, t.due); const fits = t.minutes <= n;
     // Vorziehen nur, was in zwei Tagen ohnehin dran ist, ganz passt und nicht an einem festen Tag hängt
     if (ahead > 0 && (daily || ahead > 2 || !fits || isFixedDay(t) || recent.has(t.id) || !inSeason(t, T))) continue;
@@ -1665,7 +1807,7 @@ function setSeason(tasks, season) {
 function winterMiniTask() {
   const T = today(); const y = T.slice(0, 4);
   if (!state.settings.winterMini || monthOf(T) !== 1 || state.meta.winterMiniSkip === y) return null;
-  if (dow(T) === 0 && state.settings.sundayFree) return null;
+  if (holiday(T) || (dow(T) === 0 && state.settings.sundayFree)) return null;
   return state.tasks.find(t => isOpen(t) && isWindowTask(t) && t.season && !inSeason(t, T)
     && !state.log.some(l => l.taskId === t.id && l.date.startsWith(y) && (l.type === 'min' || l.type === 'done'))) || null;
 }
@@ -1682,12 +1824,12 @@ function winterSection() {
 /* Tag erleichtern: Nicht-Dringendes auf Tage mit freier Zeit legen */
 /* Überfällige auf die nächsten 7 Tage verteilen, jeweils auf den Tag mit der meisten freien Zeit */
 function spreadOverdue(tasks) {
-  const T = today(); const days = Array.from({ length: 7 }, (_, i) => addDays(T, i));
+  const T = today(); const days = Array.from({ length: 14 }, (_, i) => addDays(T, i)).filter(d => d === T || !holiday(d)).slice(0, 7);
   const load = projectedLoad(addDays(T, 1), days[6]); const p = planDay(T);
   const used = Object.fromEntries(days.map(d => [d, d === T ? p.usedMin + p.focusMin : (load[d]?.min || 0)]));
   const moves = [];
   for (const t of tasks.filter(t => t.recur.type !== 'daily').slice(0, 10)) {
-    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && ((inSeason(t, d) && !isAway(d)) || d === T) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
+    const ok = days.filter(d => canPlace(t, d) && ((inSeason(t, d) && !isAway(d)) || d === T) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
     if (!ok.length) continue;
     const best = ok.slice().sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     used[best] += t.minutes; moves.push({ t, to: best });
@@ -1703,7 +1845,7 @@ function lightenSuggestions() {
   for (const t of cands) {
     let d = addDays(T, 1);
     while (d <= horizon) {
-      const ok = !(dow(d) === 0 && !sundayAllowed(t)) && inSeason(t, d) && !isAway(d);
+      const ok = canPlace(t, d) && inSeason(t, d) && !isAway(d);
       const used = load[d]?.min || 0;
       const nextOcc = t.recur.type !== 'none' ? regularFrom(t, addDays(T, 1)) : null;
       if (nextOcc && d >= nextOcc) break; // nicht über die nächste Wiederholung hinaus
@@ -1822,7 +1964,8 @@ function viewToday() {
   const banners = [];
   if (loadNotice) banners.push(`<div class="banner alert">${I('info')}<div>${esc(loadNotice)} <button class="link-btn" data-a="dismissNotice">Verstanden</button></div></div>`);
   if (!storageOK) banners.push(`<div class="banner alert">${I('info')}<div>Speichern ist gerade nicht möglich. Exportiere ein Backup in den Einstellungen.</div></div>`);
-  const restart = restartDue();
+  const fests = [birthdayFeast(T), state.settings.verses ? feast(T) : null].filter(Boolean);
+  const restart = !p.holiday && restartDue();
   if (restart) banners.push(`<div class="banner" id="restartHint">${I('leaf')}<div><strong class="banner-title">Willkommen zurück</strong>Seit ${plural(daysInactive(), 'Tag', 'Tagen')} ist nichts abgehakt, ${plural(overdueTasks().length, 'Aufgabe ist', 'Aufgaben sind')} liegen geblieben. Sollen wir neu anfangen? Du musst nichts nachholen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="restart">Neu anfangen</button><button class="btn btn-ghost btn-sm" data-a="snoozeRestart">Später</button></div></div></div>`);
   const away = awayPlan(); const gone = !!away && T >= away.from;
   if (away && (gone || diffDays(T, away.from) <= 2)) banners.push(`<div class="banner" id="awayHint">${I('leaf')}<div style="flex:1"><strong class="banner-title">${gone ? 'Schönen Urlaub' : `Ab ${fmtRel(away.from)} bist du weg`}</strong>${gone ? `Bis ${fmtLong(away.to)} ruht alles. Hier sammelt sich nichts an.` : 'Kurz vor der Abreise:'}${T <= away.from ? `<div style="margin-top:6px">${awayListHtml()}</div>` : ''}${gone ? '<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="awayEnd">Ich bin wieder da</button></div>' : ''}</div></div>`);
@@ -1830,7 +1973,7 @@ function viewToday() {
   if (pause.length) banners.push(`<div class="banner" id="seasonHint">${I('leaf')}<div><strong class="banner-title">Winterpause einlegen?</strong>Bei Regen und Schnee lohnt sich das kaum: ${esc(pause.map(t => t.title).join(', '))}. Ich lasse ${pause.length === 1 ? 'die Aufgabe' : 'die Aufgaben'} von November bis Februar ruhen und plane im März weiter.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="seasonAccept">Winterpause</button><button class="btn btn-ghost btn-sm" data-a="seasonDecline">Nein danke</button></div></div></div>`);
   const mini = winterMiniTask();
   if (mini) banners.push(`<div class="banner" id="winterMini">${I('feather')}<div><strong class="banner-title">Kleine Winterversion</strong>${esc(mini.title)}: nur innen und nur das Fenster, das du am meisten siehst. Fünf Minuten reichen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="winterMiniDone" data-id="${mini.id}">Erledigt</button><button class="btn btn-ghost btn-sm" data-a="winterMiniSkip">Dieses Jahr nicht</button></div></div></div>`);
-  const learn = !restart && !pause.length && !mini && !away ? learnSuggestions()[0] : null;
+  const learn = !p.holiday && !restart && !pause.length && !mini && !away ? learnSuggestions()[0] : null;
   if (learn) banners.push(`<div class="banner" id="learnHint">${I('sparkle')}<div><strong class="banner-title">Passt ein anderer Tag besser?</strong>${learnText(learn)}<div class="banner-actions">${learnButtons(learn)}</div></div></div>`);
   const showInstall = installHintApplies() && !(state.meta.installSnooze && state.meta.installSnooze > T);
   if (showInstall) banners.push(installHintHtml('today'));
@@ -1842,6 +1985,7 @@ function viewToday() {
 
   let lede;
   if (gone) lede = 'Du bist unterwegs. Zu Hause wartet nichts auf dich.';
+  else if (p.holiday) lede = `${p.holiday.wish} Heute ist frei${p.focus.length ? ', nur das Nötigste steht an' : ''}.`;
   else if (p.sundayRest) lede = p.focus.length ? 'Sonntag bleibt frei. Nur der kurze Reset, sonst nichts.' : 'Sonntag bleibt frei. Genieß den Tag.';
   else if (!p.focus.length && doneCount) lede = `Alles im Fokus ist erledigt. ${fmtMin(p.usedMin)} heute investiert.`;
   else if (!p.focus.length) lede = 'Heute ist nichts fällig. Genieß den Raum.';
@@ -1859,13 +2003,13 @@ function viewToday() {
     ? `<ul class="tasks card" id="focusList">${focusItems.map(x => taskRow(x.t, x)).join('')}</ul>`
     : `<div class="card">${doneOtherCount(p, isDaily) ? emptyState('leaf', 'Fertig für heute.', 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.')
       : rOpen.length || rDone.length ? emptyState('leaf', 'Nur die Routine.', 'Außer den täglichen Handgriffen steht heute nichts an.')
-      : emptyState('leaf', p.doneToday.length ? 'Fertig für heute.' : 'Nichts im Fokus.', p.doneToday.length ? 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.' : (p.sundayRest ? 'Genieß deinen Sonntag.' : 'Heute steht nichts an. Neue Aufgaben legst du unter Aufgaben an.'))}</div>`;
+      : emptyState('leaf', p.doneToday.length ? 'Fertig für heute.' : 'Nichts im Fokus.', p.doneToday.length ? 'Alles Weitere ist optional. Du kannst es auch einfach liegen lassen.' : (p.holiday ? 'Genieß den Tag.' : p.sundayRest ? 'Genieß deinen Sonntag.' : 'Heute steht nichts an. Neue Aufgaben legst du unter Aufgaben an.'))}</div>`;
 
   const extraItems = p.extra.filter(x => !isDaily(x.t));
   const extra = extraItems.length ? `<section class="section"><div class="section-head"><h2 class="h2">Wenn Zeit bleibt</h2><span class="count">${fmtMin(extraItems.reduce((a, x) => a + x.t.minutes, 0))}</span></div>
     <ul class="tasks quiet">${extraItems.map(x => taskRow(x.t, x)).join('')}</ul></section>` : '';
 
-  const waiting = p.waiting.length ? `<p class="note" style="margin-top:14px">${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} bis Montag. Heute ist Ruhetag.</p>` : '';
+  const waiting = p.waiting.length ? `<p class="note" style="margin-top:14px">${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} ${p.holiday ? 'bis nach dem Feiertag' : 'bis Montag'}. Heute ist Ruhetag.</p>` : '';
 
   const doneOther = p.doneToday.filter(l => !rDone.includes(l));
   const done = doneOther.length ? `<section class="section"><div class="section-head"><h2 class="h2">Erledigt</h2><span class="count">${fmtMin(doneOther.reduce((a, l) => a + (l.minutes || 0), 0))}</span></div>
@@ -1898,11 +2042,12 @@ function viewToday() {
 
   return `<div class="view">
   <header class="page-head">
-    <p class="eyebrow">${fmtLong(T)}</p>
+    <p class="eyebrow">${fmtLong(T)}${p.holiday ? ` · ${p.holiday.name}` : ''}</p>
     <h1 class="display">${greeting()}${name ? `, <em>${esc(name)}</em>` : ''}.</h1>
     <p class="lede">${lede}</p>${robotTodayLine(T)}
     ${totalCount ? `<div class="progress" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
   </header>
+  ${fests.length ? `<div id="feastCard">${fests.map((f, i) => `${i ? '<div style="height:24px"></div>' : ''}${state.settings.verses ? verseHtml(f) : ''}<button class="link-btn" data-a="feast" data-d="${T}" ${f.birthday ? 'data-b="1"' : ''}>${f.birthday ? 'Geburtstagsgruß' : 'Text zum Tag'} lesen</button>`).join('')}</div>` : ''}
   ${banners.join('')}
   ${!gone && !p.sundayRest ? `<div class="quick" id="quickRow"><span>Kurz Zeit?</span>${quickButtons()}</div>` : ''}
   <div class="today-grid">
@@ -1953,8 +2098,8 @@ function viewCalendar() {
     const over = !past && tooFull(min, b);
     const pct = b ? Math.min(100, Math.round(min / b * 100)) : (min ? 100 : 0);
     const big = !past && tasks.some(isRare);
-    const label = `${fmtLong(d)}: ${past ? (min ? fmtMin(min) + ' erledigt' : 'nichts erfasst') : `${fmtMin(Math.round(min))} von ${fmtMin(b)} geplant${over ? ', überbucht' : ''}`}${big ? ', größere Aufgabe' : ''}`;
-    cells += `<button class="cal-day ${inMonth ? '' : 'out'} ${d === T ? 'today' : ''} ${d === ui.calDay ? 'sel' : ''}" data-a="calSelect" data-date="${d}" aria-label="${label}" aria-pressed="${d === ui.calDay}">
+    const hd = holiday(d); const label = `${fmtLong(d)}${hd ? `, ${hd.name}` : ''}: ${past ? (min ? fmtMin(min) + ' erledigt' : 'nichts erfasst') : `${fmtMin(Math.round(min))} von ${fmtMin(b)} geplant${over ? ', überbucht' : ''}`}${big ? ', größere Aufgabe' : ''}`;
+    cells += `<button class="cal-day ${hd ? 'hol' : ''} ${inMonth ? '' : 'out'} ${d === T ? 'today' : ''} ${d === ui.calDay ? 'sel' : ''}" data-a="calSelect" data-date="${d}" aria-label="${label}" aria-pressed="${d === ui.calDay}">
       <span class="n">${parse(d).getDate()}</span><span class="load ${past ? 'past' : ''} ${over ? 'over' : ''}"><span style="width:${min ? Math.max(pct, 12) : 0}%"></span></span>${big ? '<i class="big" aria-hidden="true"></i>' : '<i class="big none" aria-hidden="true"></i>'}</button>`;
   }
 
@@ -1977,7 +2122,7 @@ function viewCalendar() {
       return `<li class="row up-day" data-a="calSelect" data-date="${x.d}" data-jump="1" role="button" tabindex="0"><div class="row-main"><div class="row-title">${x.d === upFrom ? 'Morgen' : WDS[dow(x.d)] + ', ' + fmtDate(x.d)}${x.items.some(isRare) ? ' <i class="big-inline" aria-label="größere Aufgabe"></i>' : ''}</div><div class="row-meta">${esc(what)}</div></div>${over ? `<span class="tag tag-bronze" title="${Math.round(x.all.min)} von ${budgetFor(x.d)} Min.">zu voll</span>` : ''}${I('right', 'chev i-sm')}</li>`;
     }).join('')}</ul>`
     : `<p class="note">In den nächsten 7 Tagen steht nichts Größeres an.</p>`;
-  const isSun = dow(S) === 0 && state.settings.sundayFree;
+  const hol = holiday(S); const isSun = !hol && dow(S) === 0 && state.settings.sundayFree;
   const dayRows = dayTasks.map(t => {
     const actual = t.due === S;
     return `<li class="row day-row"><div class="row-main" data-a="${actual ? 'taskMenu' : 'editTask'}" data-id="${t.id}"><div class="row-title">${esc(t.title)}</div>
@@ -2002,7 +2147,7 @@ function viewCalendar() {
     <div class="legend"><span><i class="lg-bar"></i>Geplant im Verhältnis zu deiner Zeit</span><span><i class="lg-bar over"></i>Überbucht</span><span><i class="lg-bar past"></i>Erledigt</span><span><i class="big"></i>Größere Aufgabe</span></div>
   </header>
   <section class="section" id="calDay"><div class="section-head"><h2 class="h2">${fmtLong(S)}</h2><span class="count">${dayTasks.length ? fmtMin(dayMin) + ' / ' + fmtMin(budgetFor(S)) : ''}</span></div>
-    ${robotTodayLine(S)}${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
+    ${robotTodayLine(S)}${hol ? `<p class="note">${hol.name}: ein freier Tag. Hier landet nur, was nicht warten kann oder was du selbst einträgst.</p>` : ''}${isSun ? '<p class="note">Sonntag bleibt frei. Nur Aufgaben, die ausdrücklich für Sonntag erlaubt sind, landen hier.</p>' : ''}
     ${dayRows || logRows || routineRow ? `<ul class="rows">${routineRow}${dayRows}${logRows}</ul>` : `<p class="note">${S < T ? 'An diesem Tag wurde nichts erfasst.' : 'Für diesen Tag ist nichts geplant.'}</p>`}
     <div class="row-actions" style="margin-top:14px"><button class="btn btn-soft btn-sm" data-a="newTask" data-date="${S}">${I('plus', 'i-sm')}Aufgabe an diesem Tag</button></div>
   </section>
@@ -2486,6 +2631,7 @@ function answer(intent, text = '') {
     case 'away': { const a = awayPlan(); return a ? `<h4>Dein Urlaub ist eingetragen.</h4>${awayRange(a)}. In dieser Zeit fällt nichts an.<div class="row-actions"><button class="btn btn-soft btn-sm" data-a="away">Ändern</button></div>` : '<h4>Wann bist du weg?</h4>Trag die Tage ein, dann sammelt sich nichts an.<div class="row-actions"><button class="btn btn-primary btn-sm" data-a="away">Urlaub eintragen</button></div>'; }
     case 'today': {
       const p = planDay();
+      if (p.holiday) return `<h4>${p.holiday.name}: heute ist frei.</h4>${p.holiday.wish} ${p.focus.length ? `Nur das Nötigste: ${p.focus.map(x => esc(x.t.title)).join(', ')}.` : 'Es steht nichts an.'}`;
       if (p.sundayRest) return `<h4>Sonntag ist frei.</h4>Nur der 5-Minuten-Reset${p.focus.length ? ' steht an' : ' ist erledigt'}. ${p.waiting.length ? `${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} bis Montag.` : ''}`;
       if (!p.focus.length) return `<h4>Für heute ist alles erledigt.</h4>${p.extra.length ? `Wenn du magst: ${esc(p.extra[0].t.title)} (${fmtMin(p.extra[0].t.minutes)}).` : 'Es steht nichts mehr an.'}`;
       const od = p.focus.filter(x => x.od > 0);
@@ -2581,6 +2727,7 @@ function viewSettings() {
   <form data-f="settings" novalidate>
     <section class="section"><div class="section-head"><h2 class="h2">Persönlich</h2></div>
       <div class="field"><label for="s-name">Name</label><input class="input" id="s-name" name="name" maxlength="40" value="${esc(st.name)}" placeholder="Für die Begrüßung"></div>
+      <div class="field"><label for="s-bday">Geburtsdatum</label><input class="input" id="s-bday" name="birthday" type="date" min="1900-01-01" max="${today()}" value="${esc(st.birthday || '')}"><div class="err" data-err="birthday"></div><span class="hint">Freiwillig, für einen Gruß an deinem Geburtstag. Bleibt auf diesem Gerät.</span></div>
       <div class="field"><span class="label">Darstellung</span><div class="seg" role="radiogroup" aria-label="Darstellung">${[['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([k, l]) => `<button type="button" role="radio" aria-checked="${st.theme === k}" class="${st.theme === k ? 'on' : ''}" data-a="setTheme" data-v="${k}">${l}</button>`).join('')}</div></div>
     </section>
     <section class="section"><div class="section-head"><h2 class="h2">Zeit</h2></div>
@@ -2605,6 +2752,11 @@ function viewSettings() {
   <section class="section"><div class="section-head"><h2 class="h2">Feedback</h2></div>
     <p class="note">Etwas funktioniert nicht oder fehlt dir? Schreib es kurz auf, es geht per Nachricht an ${esc(FEEDBACK_NAME)}.</p>
     <button class="btn btn-soft" data-a="feedback" style="margin-top:12px">${I('message', 'i-sm')}Feedback geben</button></section>
+  <section class="section" id="holidaySec"><div class="section-head"><h2 class="h2">Feiertage</h2></div>
+    <p class="note" style="margin-top:-4px">An markierten Tagen ist frei wie am Sonntag. Aufgaben rücken auf die Tage danach, der Einkauf davor. Müll und Tiere bleiben.</p>
+    <div class="chips" style="margin-top:12px">${HOLIDAY_GROUPS.filter(([k]) => k !== 'bday' || st.birthday).map(([k, l]) => { const on = (st.holidays || []).includes(k); return `<button type="button" class="chip ${on ? 'on' : ''}" data-a="holidayToggle" data-k="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div>
+    <label class="check-line" style="margin-top:10px"><input type="checkbox" data-ch="verses" ${st.verses ? 'checked' : ''}><span>An Feiertagen einen Bibelvers und ein paar Worte zeigen</span></label>
+    ${st.verses && nextFeast() ? `<button class="link-btn" data-a="feast" data-d="${nextFeast().date}">Vorschau: ${nextFeast().name}</button>` : ''}</section>
   ${awaySection()}
   <section class="section"><div class="section-head"><h2 class="h2">Neu anfangen</h2></div>
     <p class="note">Nach Krankheit oder einer ungeplanten Pause: Verpasstes Wöchentliches entfällt, Seltenes wird neu verteilt. Du siehst vorher, was sich ändert. Gelöscht wird nichts.</p>
@@ -2866,7 +3018,7 @@ function taskMenu(id) {
   const t = taskById(id); if (!t) return;
   const T = today();
   const base = t.due < T ? T : t.due;
-  const tomorrow = allowedDate(t, addDays(base, 1));
+  const tomorrow = nextOpenDay(t, addDays(base, 1));
   const od = t.recur.type !== 'daily' ? Math.max(0, diffDays(t.due, T)) : 0;
   const prodInfo = t.products.map(p => { const i = state.inventory.find(x => norm(x.name) === norm(p)); if (!i) return esc(p); const known = i.qty !== null && i.qty !== ''; return `${esc(p)} <span class="faint">(${known ? (Number(i.qty) > 0 ? 'vorhanden: ' + i.qty : 'fehlt') : 'Menge unbekannt'})</span>`; });
   openSheet(t.title, `
@@ -3248,6 +3400,8 @@ const actions = {
     toast(`Jetzt ${onDay(t.recur.weekday)}, ab ${fmtDate(t.due)}`, { label: 'Rückgängig', fn: () => { t.recur = b.recur; t.due = b.due; if (b.learnFrom) t.learnFrom = b.learnFrom; else delete t.learnFrom; save(); render(); } });
   },
   learnSkip: el => { const t = taskById(el.dataset.id); if (!t) return; t.learnFrom = addDays(today(), 28); save(); render(); toast('Bleibt, wie es ist'); },
+  feast: el => { const f = el.dataset.b ? birthdayFeast(el.dataset.d) : feast(el.dataset.d); if (f) feastSheet(f); },
+  holidayToggle: el => { const k = el.dataset.k; const on = !(state.settings.holidays || []).includes(k); setHoliday(k, on); render(); toast(on ? 'An diesen Tagen ist frei' : 'Diese Tage sind normale Tage'); },
   restart: () => openRestart(),
   snoozeRestart: () => { state.meta.restartSnooze = addDays(today(), 1); save(); render(); },
   restartApply: () => {
@@ -3340,6 +3494,7 @@ const changes = {
     else if (c.logId) { undoLog(c.logId); delete c.logId; }
     save(); if (c.taskId) render(); },
   seasonMode: el => { el.closest('form').querySelector('.season-custom').classList.toggle('hidden', el.value !== 'custom'); },
+  verses: el => { state.settings.verses = el.checked; save(); render(); },
   winterMini: el => { state.settings.winterMini = el.checked; save(); },
   applyTemplate: el => {
     const tp = state.templates.find(x => x.id === el.value); if (!tp) return;
@@ -3411,6 +3566,7 @@ const forms = {
     const data = { title: v.title, roomId: v.roomId, minutes: v.minutes, minVersion: v.minVersion, priority: v.priority, recur, due, notes: v.notes, products: v.products, applianceIds: v.applianceIds, sundayOk: v.sundayOk };
     const old = v.id ? taskById(v.id) : null;
     if (v.season || (old && old.season !== undefined)) data.season = v.season; // „Ganzes Jahr“ unverändert: weiter unentschieden
+    if (!old || old.due !== due) data.pin = due; // selbst gewähltes Datum gilt auch am Feiertag
     // Nur bei neu gesetzter Saison umplanen, ein bewusst gewählter Wintertermin bleibt sonst stehen
     let shifted = '';
     if (v.season && JSON.stringify(v.season) !== JSON.stringify((old && old.season) || null)) {
@@ -3542,7 +3698,9 @@ const forms = {
     const rt = f.reminderTime.value; if (!/^\d{2}:\d{2}$/.test(rt)) { setErr(f, 'reminderTime', 'Bitte eine Uhrzeit wählen.'); ok = false; }
     if (!ok) return;
     const st = state.settings;
-    Object.assign(st, { name: f.name.value.trim(), weekdayMinutes: wd, saturdayMinutes: sa, sundayMinutes: so, reminderTime: rt, sundayFree: f.sundayFree.checked });
+    const bday = f.birthday.value;
+    if (f.birthday.validity.badInput || (bday && (!isDateStr(bday) || bday < '1900-01-01' || bday > today()))) { setErr(f, 'birthday', 'Bitte ein gültiges Datum in der Vergangenheit wählen.'); f.birthday.focus(); return; }
+    Object.assign(st, { birthday: bday, name: f.name.value.trim(), weekdayMinutes: wd, saturdayMinutes: sa, sundayMinutes: so, reminderTime: rt, sundayFree: f.sundayFree.checked });
     let notify = f.notify.checked, msg = 'Gespeichert';
     if (notify && 'Notification' in window && Notification.permission !== 'granted') {
       try { const p = await Notification.requestPermission(); if (p !== 'granted') { notify = false; msg = 'Gespeichert. Benachrichtigungen wurden nicht erlaubt.'; } }
@@ -3550,7 +3708,7 @@ const forms = {
     }
     st.notify = notify;
     if (st.sundayFree) for (const t of state.tasks) if (isOpen(t) && dow(t.due) === 0 && !sundayAllowed(t)) t.due = addDays(t.due, 1);
-    save(); render(); toast(msg);
+    rollDaily(); save(); render(); toast(msg); maybeFeast();
   },
   import: f => {
     clearErrs(f); const raw = f.data.value.trim();
@@ -4109,6 +4267,7 @@ function viewOnboarding() {
 }
 
 function finishOnboarding(newState, msg) {
+  if (state) for (const k of ['birthday', 'verses', 'holidays']) newState.settings[k] = state.settings[k]; // beim Neu-Einrichten behalten
   state = newState; ui.onb = null; ui.onbImport = false; onbClear();
   ui.chat = []; ui.calDay = null; ui.calMonth = null;
   rollDaily(); save(); applyTheme(); requestPersist();
@@ -4236,7 +4395,7 @@ function checkReminder() {
 
 function tick() {
   if (!state) return;
-  if (today() !== ui.currentDay) { ui.currentDay = today(); rollDaily(); if (!sheetOpen()) render(); }
+  if (today() !== ui.currentDay) { ui.currentDay = today(); rollDaily(); if (!sheetOpen()) render(); maybeFeast(); }
   checkReminder();
 }
 
@@ -4344,7 +4503,7 @@ try {
   if (!state) startOnboarding(false);
   applyTheme();
   if (state) { rollDaily(); save(); requestPersist(); }
-  render();
+  render(); maybeFeast();
   setInterval(tick, 30000);
   setTimeout(checkReminder, 1500);
   window.__aohReady = true;

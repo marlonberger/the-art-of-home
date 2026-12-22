@@ -1,6 +1,6 @@
 /* Urlaub: eintragen, Abreise, unterwegs, Rückkehr, absagen, früher zurück */
 require('./_start')(async ({ ok, open, goTo, click, sleep, OUT }) => {
-  const prep = () => { state.tasks.push({ id: 'einmal', title: 'Steuer', roomId: null, minutes: 20, minVersion: 'Belege', priority: 2, recur: { type: 'none', interval: 1 }, due: '2027-01-06', notes: '', products: [], applianceIds: [], active: true, done: false }); };
+  const prep = () => { state.settings.holidays = []; state.tasks.push({ id: 'einmal', title: 'Steuer', roomId: null, minutes: 20, minVersion: 'Belege', priority: 2, recur: { type: 'none', interval: 1 }, due: '2027-01-06', notes: '', products: [], applianceIds: [], active: true, done: false }); };
   const dues = p => p.evaluate(() => JSON.stringify(state.tasks.map(t => [t.id, t.due])));
   let p = await open('2027-01-01', prep); const before = await dues(p);
   await p.evaluate(() => { location.hash = '#/kalender'; }); await sleep(300); await click(p, '#awaySec [data-a="away"]');
