@@ -1,0 +1,32 @@
+/* „Kurz Zeit?“: eine passende Aufgabe, Timer, Erledigen */
+require('./_start')(async ({ ok, open, click, sleep, OUT }) => {
+  const p = await open('2026-12-22', () => { const mk = (id, minutes, due, extra = {}) => state.tasks.push({ id, title: id, roomId: null, minutes, minVersion: 'Klein ' + id, priority: 2, recur: { type: 'none', interval: 1 }, due, notes: '', products: [], applianceIds: [], active: true, done: false, ...extra }); state.tasks = state.tasks.filter(t => t.recur.type === 'daily'); mk('Zehner', 10, '2026-12-20'); mk('Lang', 45, '2026-12-15'); mk('Morgen', 5, '2026-12-23'); mk('Müll', 5, '2026-12-23'); mk('Später', 5, '2026-12-28'); });
+  ok('Knöpfe unter Heute', (await p.$$('#quickRow [data-a="quick"]')).length === 3);
+  await p.screenshot({ path: OUT + '/schnell_heute.png' });
+  const c = await p.evaluate(() => [5, 10, 20].map(n => quickCandidates(n).map(x => x.t.title + ':' + x.mode)));
+  ok('10 Minuten: passende Aufgabe zuerst', c[1][0] === 'Zehner:full', c[1].join(', '));
+  ok('5 Minuten: Großes nur als kleine Version', c[0].includes('Lang:min') && c[0].includes('Zehner:min') && !c[0].includes('Lang:full'));
+  ok('Vorziehen nur Nahes, kein fester Tag', c[0].includes('Morgen:full') && !c.flat().some(x => /Müll|Später/.test(x)));
+  await click(p, '[data-a="quick"][data-n="10"]');
+  ok('Genau ein Vorschlag', /Zehner/.test(await p.$eval('#quickBody', e => e.textContent)));
+  await p.screenshot({ path: OUT + '/schnell_vorschlag.png' });
+  await click(p, '[data-a="quickOther"]');
+  ok('Etwas anderes', !/Zehner/.test(await p.$eval('#quickBody', e => e.textContent)));
+  const n = await p.evaluate(() => quickCandidates(10).length); for (let i = 0; i < n - 1; i++) await click(p, '[data-a="quickOther"]');
+  ok('Nach allen beginnt es von vorn', /Zehner/.test(await p.$eval('#quickBody', e => e.textContent)));
+  await click(p, '[data-a="quickStart"]'); await sleep(1500);
+  const t1 = await p.$eval('#quickTime', e => e.textContent);
+  ok('Timer läuft', /^9:5\d$/.test(t1), t1);
+  await p.screenshot({ path: OUT + '/schnell_timer.png' });
+  await p.evaluate(() => { window.__skip = 11 * 60000; }); await sleep(700);
+  ok('Zeit um, auch nach Standby', await p.$eval('#quickTime', e => e.textContent) === '0:00' && /Zeit ist um/.test(await p.$eval('#quickNote', e => e.textContent)) && await p.evaluate(() => quickTimer === null));
+  await click(p, '#quickBody [data-a="complete"][data-mode="min"]'); await sleep(800);
+  ok('Teil geschafft zählt', await p.evaluate(() => taskById('Zehner').done && state.log[state.log.length - 1].type === 'min'));
+  await click(p, '[data-a="quick"][data-n="5"]'); await click(p, '[data-a="quickStart"]'); await p.evaluate(() => closeSheet()); await sleep(900);
+  ok('Schließen beendet den Timer', await p.evaluate(() => quickTimer === null));
+  const i = await p.evaluate(() => ['Ich habe jetzt 10 Minuten', 'Ich habe kurz Zeit', 'Was ist heute dran?', 'Pflanzen gießen montags, 5 Minuten', 'Ich fahre in den Urlaub'].map(detectIntent).join());
+  ok('Assistent versteht es', i === 'quick,quick,today,create,away', i);
+  const s = await open('2026-12-27'); ok('Freier Sonntag: keine Knöpfe', !(await s.$('#quickRow')));
+  const l = await open('2026-12-22', () => { state.tasks = []; }); await click(l, '[data-a="quick"]');
+  ok('Nichts Passendes: freundlicher Hinweis', /nichts Passendes/.test(await l.$eval('#sheet', e => e.textContent)));
+});

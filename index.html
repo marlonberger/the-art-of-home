@@ -148,7 +148,7 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .input.invalid{box-shadow:0 0 0 2px var(--alert)}
 .err{font-size:12.5px;color:var(--alert);min-height:0}
 .err:empty{display:none}
-.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .inline-form{display:flex;gap:8px;align-items:stretch}
 .inline-form .input{flex:1;min-width:0}
 .check-line{display:flex;align-items:center;gap:12px;min-height:44px;font-size:14.5px;cursor:pointer}
@@ -290,6 +290,9 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.5}
 .stepper output{min-width:30px;text-align:center;font-variant-numeric:tabular-nums;font-weight:500}
 
 /* ---------- Today */
+.quick{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:22px 0 0;font-size:14.5px;color:var(--text-2)}
+.quick span{margin-right:6px}
+.quick + .today-grid{margin-top:34px}
 .today-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media (min-width:1180px){.today-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px}.today-grid > div > .section:first-child{margin-top:0}}
 .page-head + .section, .page-head + .today-grid > div:first-child > .section:first-child{margin-top:0}
@@ -592,7 +595,7 @@ body.onb .toast{bottom:calc(96px + env(safe-area-inset-bottom));left:50%}
    Alle Daten bleiben lokal im Browser (localStorage).
    ===================================================================== */
 const STORE_KEY = 'artofhome.v1';
-const APP_VERSION = '25'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
+const APP_VERSION = '26'; // bei jedem Release zusammen mit CACHE in sw.js erhöhen
 const FEEDBACK_NAME = 'Marlon';
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -920,6 +923,9 @@ function normalize(s) {
     return x;
   });
   out.inventory = out.inventory.filter(i => i && i.id && i.name);
+  const aw = out.meta.away;
+  if (aw && isDateStr(aw.from) && isDateStr(aw.to) && aw.from <= aw.to) out.meta.away = { from: aw.from, to: aw.to, started: !!aw.started, moves: aw.moves && typeof aw.moves === 'object' ? aw.moves : {}, check: Array.isArray(aw.check) ? aw.check.filter(c => c && c.text) : [] };
+  else delete out.meta.away;
   const roomIds = new Set(out.rooms.map(r => r.id));
   out.appliances = out.appliances.filter(a => a && a.id && a.name).map(a => {
     const x = { notes: '', ...a };
@@ -1011,7 +1017,32 @@ function seasonShift(t, d, s = state) {
 /* Nächste Wiederholung strikt nach dem Termin d, innerhalb der Saison */
 function stepFrom(t, d) {
   const x = stepRaw(t, d);
-  return x && seasonShift(t, x);
+  return x && settle(t, x);
+}
+/* ---------- Urlaub ----------
+   state.meta.away = { from, to, moves, check, started }: erster und letzter Tag weg.
+   In dieser Zeit fällt nichts an. moves merkt sich verlegte Termine fürs Absagen. */
+const awayPlan = () => state && state.meta.away;
+const isAway = d => { const a = awayPlan(); return !!a && d >= a.from && d <= a.to; };
+const isRareTask = t => !['daily', 'weekly'].includes(t.recur.type);
+/* Tägliches ab dem ersten Tag zurück, Wöchentliches zum nächsten regulären Termin, Seltenes in den Tagen danach */
+function awayTarget(t, d, a) {
+  const back = addDays(a.to, 1);
+  if (t.recur.type === 'daily') return allowedDate(t, back);
+  if (t.recur.type === 'weekly') {
+    let x = d, g = 0; while (x <= a.to && g++ < 500) x = stepRaw(t, x);
+    if (diffDays(back, x) <= 7) return x;
+  }
+  const i = Math.max(0, state.tasks.filter(isRareTask).findIndex(x => x.id === t.id));
+  return allowedDate(t, addDays(back, 1 + (i % 6) * 2));
+}
+/* Termin so legen, dass er in der Saison und nicht im Urlaub liegt */
+function settle(t, d) {
+  for (let i = 0; i < 4; i++) {
+    const x = seasonShift(t, d); const n = isAway(x) ? awayTarget(t, x, awayPlan()) : x;
+    if (n === d) break; d = n;
+  }
+  return d;
 }
 function stepRaw(t, d) {
   const r = t.recur || { type: 'none' };
@@ -1054,10 +1085,91 @@ function occurrences(t, from, to) {
 
 /* Tägliche Aufgaben stauen sich nicht: gestern verpasst = heute neu.
    Ist die Saison vorbei, ruht eine offene Aufgabe bis zur nächsten, statt überfällig zu werden. */
+function shiftForAway(tasks, a) {
+  const back = addDays(a.to, 1); const days = Array.from({ length: 12 }, (_, i) => addDays(back, i + 1));
+  const load = projectedLoad(days[0], days[11]); const used = Object.fromEntries(days.map(d => [d, load[d]?.min || 0]));
+  for (const t of tasks) {
+    let to = settle(t, awayTarget(t, t.due, a));
+    if (isRareTask(t) && inSeason(t, to)) {
+      const best = days.filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d)).sort((x, y) => (budgetFor(y) - used[y]) - (budgetFor(x) - used[x]) || x.localeCompare(y))[0];
+      if (best) { to = best; used[best] += t.minutes; }
+    }
+    a.moves[t.id] = { from: (a.moves[t.id] || {}).from || t.due, to }; t.due = to;
+  }
+}
+/* Urlaub beginnt: Offenes ruht mit. Urlaub vorbei: Rest verlegen und Eintrag abschließen. */
+function processAway() {
+  const a = awayPlan(); const T = today(); if (!a || T < a.from) return false;
+  const over = T > a.to;
+  shiftForAway(state.tasks.filter(t => isOpen(t) && (over || !a.started ? t.due <= a.to : t.due < T)), a);
+  a.started = true;
+  if (over) { state.meta.lastRestart = a.to; delete state.meta.away; }
+  return true;
+}
+/* Absagen vor der Reise oder früher zurück: Termine zurückholen, Verpasstes nicht nachholen */
+function endAway() {
+  const a = awayPlan(); if (!a) return; const T = today();
+  delete state.meta.away;
+  const doneToday = t => state.log.some(l => l.taskId === t.id && l.date === T && (l.type === 'done' || l.type === 'min'));
+  for (const t of state.tasks.filter(isOpen)) {
+    const m = a.moves[t.id]; const first = doneToday(t) ? addDays(T, 1) : T;
+    if (m && t.due === m.to) { t.due = m.from; continue; }
+    if (t.due <= a.to) continue;
+    let d = null;
+    if (t.recur.type === 'daily') d = allowedDate(t, first);
+    else if (t.recur.type === 'weekly' && (Number(t.recur.interval) || 1) === 1 && (t.recur.days || t.recur.weekday !== undefined && t.recur.weekday !== null && t.recur.weekday !== '')) d = firstDue(t.recur, first, !sundayAllowed(t));
+    if (d && d < t.due) t.due = seasonShift(t, d);
+  }
+  if (T > a.from) {
+    const past = { from: a.from, to: addDays(T, -1), moves: {} };
+    shiftForAway(state.tasks.filter(t => isOpen(t) && t.due < T), past);
+    state.meta.lastRestart = past.to;
+  }
+  rollDaily(); save();
+}
+function awayChecklist(from, to) {
+  const has = re => state.tasks.some(t => isOpen(t) && re.test(t.title)); const long = diffDays(from, to) >= 4;
+  const out = ['Müll rausbringen', 'Kühlschrank prüfen, Verderbliches aufbrauchen'];
+  const food = state.groceries.stock.filter(f => f.expiry && f.expiry <= to).map(f => f.name);
+  if (food.length) out[1] = `Aufbrauchen oder einfrieren: ${food.slice(0, 5).join(', ')}${food.length > 5 ? ' …' : ''}`;
+  if (has(/katzen|näpfe|hund/i)) out.push('Versorgung für dein Tier klären');
+  if (has(/pflanzen gießen|blumen gießen/i)) out.push(long ? 'Pflanzen gießen, Urlaubsgießen klären' : 'Pflanzen gießen');
+  out.push('Geschirr und nasse Wäsche: nichts stehen lassen', 'Fenster zu, Heizung runter, Geräte aus');
+  const once = state.tasks.filter(t => isOpen(t) && t.recur.type === 'none' && t.due >= from && t.due <= to);
+  return [...out.map(text => ({ text, done: false })), ...once.map(t => ({ text: `Vorher noch: ${t.title}`, taskId: t.id, done: false }))];
+}
+function setAway(from, to) {
+  if (awayPlan()) endAway();
+  const check = awayChecklist(from, to);
+  const a = state.meta.away = { from, to, moves: {}, check, started: false };
+  shiftForAway(state.tasks.filter(t => isOpen(t) && t.due >= from && t.due <= to), a);
+  rollDaily(); save();
+}
+function awayListHtml() {
+  const a = awayPlan();
+  return a.check.map((c, i) => `<label class="check-line"><input type="checkbox" data-ch="awayCheck" data-i="${i}" ${c.done ? 'checked' : ''}><span>${esc(c.text)}</span></label>`).join('');
+}
+const awayRange = a => a.from === a.to ? fmtLong(a.from) : `${fmtLong(a.from)} bis ${fmtLong(a.to)}`;
+function awaySection() {
+  const a = awayPlan();
+  return `<section class="section" id="awaySec"><div class="section-head"><h2 class="h2">Urlaub</h2></div>
+    ${a ? `<p class="note">${awayRange(a)}. In dieser Zeit fällt nichts an.</p>${today() <= a.from ? awayListHtml() : ''}
+      <div class="row-actions" style="margin-top:12px"><button class="btn btn-soft btn-sm" data-a="away">Ändern</button><button class="btn btn-ghost btn-sm" data-a="awayEnd">${today() > a.from ? 'Ich bin wieder da' : 'Absagen'}</button></div>`
+    : `<p class="note">Trag ein, wann du weg bist. Dann sammelt sich nichts an, und vor der Abreise bekommst du eine kurze Liste.</p><button class="btn btn-soft btn-sm" data-a="away" style="margin-top:12px">Urlaub eintragen</button>`}</section>`;
+}
+function awaySheet() {
+  const a = awayPlan(); const T = today();
+  openSheet('Urlaub eintragen', `<form data-f="away" novalidate>
+    <div class="grid-2"><div class="field"><label for="aw-from">Erster Tag weg</label><input class="input" id="aw-from" type="date" name="from" value="${a ? a.from : addDays(T, 1)}"><div class="err" data-err="from"></div></div>
+      <div class="field"><label for="aw-to">Letzter Tag weg</label><input class="input" id="aw-to" type="date" name="to" min="${T}" value="${a ? a.to : addDays(T, 7)}"><div class="err" data-err="to"></div></div></div>
+    <p class="note">Tägliches pausiert, Wöchentliches geht danach normal weiter, Seltenes und Einmaliges kommt in die Tage nach deiner Rückkehr. Du kannst jederzeit absagen oder früher zurück sein.</p>
+    <div class="row-actions" style="margin-top:18px"><button class="btn btn-primary" type="submit">Eintragen</button><button type="button" class="btn btn-ghost" data-a="closeSheet">Abbrechen</button></div></form>`);
+}
+
 function rollDaily() {
-  const T = today(); let changed = false;
+  const T = today(); let changed = processAway();
   for (const t of state.tasks) {
-    if (isOpen(t) && t.recur.type === 'daily' && t.due < T) { t.due = seasonShift(t, allowedDate(t, T)); changed = true; }
+    if (isOpen(t) && t.recur.type === 'daily' && t.due < T) { t.due = settle(t, allowedDate(t, T)); changed = true; }
     else if (isOpen(t) && t.season && t.due < T && !inSeason(t, T)) { t.due = seasonShift(t, T); changed = true; }
   }
   if (changed) save();
@@ -1419,7 +1531,7 @@ function restartPlan() {
   for (const t of state.tasks) if (!restIds.has(t.id)) for (const d of occurrences(t, days[0], days[13])) used[d] += t.minutes;
   const spread = [];
   for (const t of rest.sort((a, b) => b.priority - a.priority || a.due.localeCompare(b.due))) {
-    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d) && (!weekly(t) || d < next.get(t.id)));
+    const ok = days.slice(0, t.priority >= 3 ? 7 : 14).filter(d => (dow(d) !== 0 || sundayAllowed(t)) && inSeason(t, d) && !isAway(d) && (!weekly(t) || d < next.get(t.id)));
     const best = ok.sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     if (!best) { spread.push({ t, to: seasonShift(t, allowedDate(t, days[0])) }); continue; } // Saison endet gerade
     used[best] += t.minutes; spread.push({ t, to: best });
@@ -1438,6 +1550,99 @@ function openRestart() {
     ${list('Neu verteilt', 'Damit davon nichts verloren geht.', r.spread, x => fmtLong(x.to))}
     <p class="note" style="margin:18px 0 0">Verlauf, Vorräte und deine Rhythmen bleiben, wie sie sind.</p>
     <div class="row-actions" style="margin-top:20px"><button class="btn btn-primary" data-a="restartApply">So neu anfangen</button><button class="btn btn-ghost" data-a="closeSheet">Abbrechen</button></div>`);
+}
+
+/* ---------- „Ich habe jetzt 10 Minuten“: genau eine passende Aufgabe ---------- */
+const FIXED_RE = /müll|tonne|abfuhr|abholung|waschtag/i; // hängen an einem festen Tag
+const isFixedDay = t => FIXED_RE.test(`${t.title} ${t.notes || ''}`) || String(t.gen || '').startsWith('robot:');
+function quickCandidates(n) {
+  const T = today(); const recent = new Set(state.log.filter(l => l.date >= addDays(T, -3) && (l.type === 'done' || l.type === 'min')).map(l => l.taskId));
+  const out = [];
+  for (const t of state.tasks) {
+    if (!isOpen(t) || !t.due || (dow(T) === 0 && !sundayAllowed(t))) continue;
+    const daily = t.recur.type === 'daily'; const ahead = diffDays(T, t.due); const fits = t.minutes <= n;
+    // Vorziehen nur, was in zwei Tagen ohnehin dran ist, ganz passt und nicht an einem festen Tag hängt
+    if (ahead > 0 && (daily || ahead > 2 || !fits || isFixedDay(t) || recent.has(t.id) || !inSeason(t, T))) continue;
+    if (!fits && !t.minVersion) continue;
+    out.push({ t, mode: fits ? 'full' : 'min', ahead, score: (ahead > 0 ? 0 : daily ? 100 : 300) + (fits ? 50 + 30 * t.minutes / n : 0) + t.priority * 20 + Math.min(14, Math.max(0, -ahead)) });
+  }
+  return out.sort((a, b) => b.score - a.score || a.t.title.localeCompare(b.t.title));
+}
+let quickTimer = null;
+function openQuick(n, skip = []) {
+  clearInterval(quickTimer);
+  const all = quickCandidates(n); let list = all.filter(c => !skip.includes(c.t.id));
+  if (!list.length) { skip = []; list = all; }
+  const c = list[0];
+  if (!c) { openSheet(`${n} Minuten`, `<p class="muted" style="margin:0 0 20px">Gerade gibt es nichts Passendes. Nimm dir die ${n} Minuten für dich.</p><button class="btn btn-primary" data-a="closeSheet">Gern</button>`); return; }
+  ui.quick = { n, skip, id: c.t.id, mode: c.mode };
+  const when = c.ahead > 0 ? `${fmtRel(c.t.due).replace(/^./, x => x.toUpperCase())} dran, du kannst es vorziehen` : c.ahead < 0 && c.t.recur.type !== 'daily' ? `Seit ${plural(-c.ahead, 'Tag', 'Tagen')} offen` : 'Heute dran';
+  openSheet(`${n} Minuten`, `<div id="quickBody"><p class="display" style="font-size:32px;margin:0 0 6px">${esc(c.t.title)}</p>
+    <p class="note" style="margin:0 0 16px">${esc(roomName(c.t.roomId))} · ${c.mode === 'min' ? 'kleine Version, 5 Min.' : fmtMin(c.t.minutes)} · ${when}</p>
+    ${c.mode === 'min' ? `<p class="note" style="background:var(--sage-soft);color:var(--sage-ink);padding:12px 14px;border-radius:var(--r);margin:0 0 16px">${esc(c.t.minVersion)}</p>` : ''}
+    <div class="row-actions"><button class="btn btn-primary" data-a="quickStart">Los, ${n} Minuten</button><button class="btn btn-soft" data-a="complete" data-id="${c.t.id}" data-mode="${c.mode}">Erledigt</button>${all.length > 1 ? '<button class="btn btn-ghost" data-a="quickOther">Etwas anderes</button>' : ''}</div></div>`);
+}
+function quickStart() {
+  const q = ui.quick; const t = q && taskById(q.id); const box = $('#quickBody'); if (!t || !box) return;
+  const end = Date.now() + q.n * 60000; let lock = null;
+  // Bildschirm anlassen, wenn das Gerät es erlaubt
+  try { navigator.wakeLock?.request('screen').then(l => { if (quickTimer) lock = l; else l.release(); }, () => {}); } catch (_) { /* egal */ }
+  const stop = () => { clearInterval(quickTimer); quickTimer = null; if (lock) { lock.release().catch(() => {}); lock = null; } };
+  const buttons = q.mode === 'min' || t.minutes <= 5 ? `<button class="btn btn-primary" data-a="complete" data-id="${t.id}" data-mode="${q.mode}">Erledigt</button>`
+    : `<button class="btn btn-primary" data-a="complete" data-id="${t.id}" data-mode="full">Fertig geworden</button><button class="btn btn-soft" data-a="complete" data-id="${t.id}" data-mode="min">Einen Teil geschafft</button>`;
+  box.innerHTML = `<p class="note" style="margin:0">${esc(t.title)}</p><p class="display" id="quickTime" role="timer" style="font-size:64px;margin:8px 0 4px;font-variant-numeric:lining-nums tabular-nums"></p>
+    <p class="note" id="quickNote" aria-live="polite" style="margin:0 0 20px">${esc(q.mode === 'min' ? t.minVersion : 'In deinem Tempo. Auch ein Teil zählt.')}</p><div class="row-actions">${buttons}</div>`;
+  clearInterval(quickTimer);
+  const upd = () => {
+    const el = $('#quickTime'); if (!el || !$('#sheet').classList.contains('show')) { stop(); return; }
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000)); el.textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+    if (!left) { stop(); $('#quickNote').textContent = 'Die Zeit ist um. Du kannst jetzt aufhören.'; try { navigator.vibrate?.(200); } catch (_) { /* egal */ } }
+  };
+  quickTimer = setInterval(upd, 500); $('#quickTime').textContent = `${q.n}:00`;
+}
+const quickButtons = () => [5, 10, 20].map(n => `<button class="chip" data-a="quick" data-n="${n}">${n} Min.</button>`).join('');
+
+/* ---------- Der Plan lernt mit: passt der Wochentag? ---------- */
+const onDay = d => WD[d].toLowerCase() + 's';
+function learnSuggestions() {
+  const T = today(); const from = addDays(T, -56); const out = [];
+  for (const t of state.tasks) {
+    const wd = Number(t.recur.weekday);
+    if (!isOpen(t) || t.recur.type !== 'weekly' || (Array.isArray(t.recur.days) && t.recur.days.length > 1) || !Number.isInteger(wd) || t.recur.weekday === null || t.recur.weekday === '' || t.sundayOk || isFixedDay(t)) continue;
+    const missed = new Set(), onTime = new Set(), doneOn = [], movedTo = [];
+    for (const l of state.log) {
+      if (l.taskId !== t.id || l.date < from || (t.learnFrom && l.date <= t.learnFrom) || !l.prevDue) continue;
+      const regular = dow(l.prevDue) === wd;
+      if (l.type === 'postponed') { if (regular) { missed.add(l.prevDue); movedTo.push(dow(l.newDue)); } }
+      else if (l.type === 'done' || l.type === 'min') {
+        if (regular && l.date === l.prevDue) onTime.add(l.prevDue);
+        else if (regular && l.date > l.prevDue) { missed.add(l.prevDue); doneOn.push(dow(l.date)); }
+        else if (!regular) doneOn.push(dow(l.date));
+      }
+    }
+    if (missed.size < 3 || missed.size <= onTime.size) continue;
+    const allowed = d => d !== wd && (d !== 0 || sundayAllowed(t)) && budgetFor(addDays(startOfWeek(T), (d + 6) % 7)) > 0;
+    const top = xs => { const c = {}; xs.filter(allowed).forEach(d => { c[d] = (c[d] || 0) + 1; }); const b = Object.entries(c).sort((x, y) => y[1] - x[1])[0]; return b && b[1] >= 2 ? Number(b[0]) : null; };
+    let day = top(doneOn), why = 'done';
+    if (day === null) { day = top(movedTo); why = 'moved'; }
+    if (day === null) {
+      why = 'free'; const load = projectedLoad(addDays(T, 1), addDays(T, 28)); const sum = {};
+      for (const [d, x] of Object.entries(load)) sum[dow(d)] = (sum[dow(d)] || 0) + x.min;
+      const spare = d => budgetFor(addDays(startOfWeek(T), (d + 6) % 7)) - (sum[d] || 0) / 4;
+      day = [1, 2, 3, 4, 5, 6, 0].filter(allowed).sort((a, b) => spare(b) - spare(a))[0] ?? null;
+    }
+    if (day !== null) out.push({ t, wd, day, n: missed.size, why });
+  }
+  return out.sort((a, b) => b.n - a.n);
+}
+const learnText = x => `„${esc(x.t.title)}“ hat ${onDay(x.wd)} zuletzt ${x.n}-mal nicht geklappt. ${x.why === 'done' ? `Meist machst du es ${onDay(x.day)}.` : x.why === 'moved' ? `Du verschiebst es oft auf ${WD[x.day]}.` : `Am meisten Luft hast du ${onDay(x.day)}.`}`;
+const learnButtons = x => `<button class="btn btn-soft btn-sm" data-a="learnApply" data-id="${x.t.id}" data-d="${x.day}">Auf ${WD[x.day]} legen</button><button class="btn btn-ghost btn-sm" data-a="learnSkip" data-id="${x.t.id}">So lassen</button>`;
+function moveWeekday(t, day) {
+  const T = today(); const last = state.log.filter(l => l.taskId === t.id && (l.type === 'done' || l.type === 'min')).reduce((a, l) => l.date > a ? l.date : a, '');
+  let d = t.due < T || startOfWeek(t.due) < T ? T : startOfWeek(t.due);
+  while (dow(d) !== day) d = addDays(d, 1);
+  if (last && diffDays(last, d) < 3) d = addDays(d, 7); // gerade erst gemacht
+  t.recur = { ...t.recur, weekday: day }; t.due = settle(t, d); t.learnFrom = T;
 }
 
 /* ---------- Winterpause ---------- */
@@ -1482,7 +1687,7 @@ function spreadOverdue(tasks) {
   const used = Object.fromEntries(days.map(d => [d, d === T ? p.usedMin + p.focusMin : (load[d]?.min || 0)]));
   const moves = [];
   for (const t of tasks.filter(t => t.recur.type !== 'daily').slice(0, 10)) {
-    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && (inSeason(t, d) || d === T) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
+    const ok = days.filter(d => !(dow(d) === 0 && !sundayAllowed(t)) && ((inSeason(t, d) && !isAway(d)) || d === T) && (t.recur.type === 'none' || d === T || d < regularFrom(t, addDays(T, 1))));
     if (!ok.length) continue;
     const best = ok.slice().sort((a, b) => (budgetFor(b) - used[b]) - (budgetFor(a) - used[a]) || a.localeCompare(b))[0];
     used[best] += t.minutes; moves.push({ t, to: best });
@@ -1498,7 +1703,7 @@ function lightenSuggestions() {
   for (const t of cands) {
     let d = addDays(T, 1);
     while (d <= horizon) {
-      const ok = !(dow(d) === 0 && !sundayAllowed(t)) && inSeason(t, d);
+      const ok = !(dow(d) === 0 && !sundayAllowed(t)) && inSeason(t, d) && !isAway(d);
       const used = load[d]?.min || 0;
       const nextOcc = t.recur.type !== 'none' ? regularFrom(t, addDays(T, 1)) : null;
       if (nextOcc && d >= nextOcc) break; // nicht über die nächste Wiederholung hinaus
@@ -1619,10 +1824,14 @@ function viewToday() {
   if (!storageOK) banners.push(`<div class="banner alert">${I('info')}<div>Speichern ist gerade nicht möglich. Exportiere ein Backup in den Einstellungen.</div></div>`);
   const restart = restartDue();
   if (restart) banners.push(`<div class="banner" id="restartHint">${I('leaf')}<div><strong class="banner-title">Willkommen zurück</strong>Seit ${plural(daysInactive(), 'Tag', 'Tagen')} ist nichts abgehakt, ${plural(overdueTasks().length, 'Aufgabe ist', 'Aufgaben sind')} liegen geblieben. Sollen wir neu anfangen? Du musst nichts nachholen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="restart">Neu anfangen</button><button class="btn btn-ghost btn-sm" data-a="snoozeRestart">Später</button></div></div></div>`);
+  const away = awayPlan(); const gone = !!away && T >= away.from;
+  if (away && (gone || diffDays(T, away.from) <= 2)) banners.push(`<div class="banner" id="awayHint">${I('leaf')}<div style="flex:1"><strong class="banner-title">${gone ? 'Schönen Urlaub' : `Ab ${fmtRel(away.from)} bist du weg`}</strong>${gone ? `Bis ${fmtLong(away.to)} ruht alles. Hier sammelt sich nichts an.` : 'Kurz vor der Abreise:'}${T <= away.from ? `<div style="margin-top:6px">${awayListHtml()}</div>` : ''}${gone ? '<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="awayEnd">Ich bin wieder da</button></div>' : ''}</div></div>`);
   const pause = seasonUndecided();
   if (pause.length) banners.push(`<div class="banner" id="seasonHint">${I('leaf')}<div><strong class="banner-title">Winterpause einlegen?</strong>Bei Regen und Schnee lohnt sich das kaum: ${esc(pause.map(t => t.title).join(', '))}. Ich lasse ${pause.length === 1 ? 'die Aufgabe' : 'die Aufgaben'} von November bis Februar ruhen und plane im März weiter.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="seasonAccept">Winterpause</button><button class="btn btn-ghost btn-sm" data-a="seasonDecline">Nein danke</button></div></div></div>`);
   const mini = winterMiniTask();
   if (mini) banners.push(`<div class="banner" id="winterMini">${I('feather')}<div><strong class="banner-title">Kleine Winterversion</strong>${esc(mini.title)}: nur innen und nur das Fenster, das du am meisten siehst. Fünf Minuten reichen.<div class="banner-actions"><button class="btn btn-soft btn-sm" data-a="winterMiniDone" data-id="${mini.id}">Erledigt</button><button class="btn btn-ghost btn-sm" data-a="winterMiniSkip">Dieses Jahr nicht</button></div></div></div>`);
+  const learn = !restart && !pause.length && !mini && !away ? learnSuggestions()[0] : null;
+  if (learn) banners.push(`<div class="banner" id="learnHint">${I('sparkle')}<div><strong class="banner-title">Passt ein anderer Tag besser?</strong>${learnText(learn)}<div class="banner-actions">${learnButtons(learn)}</div></div></div>`);
   const showInstall = installHintApplies() && !(state.meta.installSnooze && state.meta.installSnooze > T);
   if (showInstall) banners.push(installHintHtml('today'));
   else if (!pause.length && backupDue()) {
@@ -1632,7 +1841,8 @@ function viewToday() {
   if (!restart && nowHM >= state.settings.reminderTime && p.focus.length && !p.sundayRest) banners.push(`<div class="banner">${I('bell')}<div>Es ist nach ${esc(state.settings.reminderTime)} Uhr. Noch ${plural(p.focus.length, 'Aufgabe', 'Aufgaben')} im Fokus. Die Minimalversion zählt genauso.</div></div>`);
 
   let lede;
-  if (p.sundayRest) lede = p.focus.length ? 'Sonntag bleibt frei. Nur der kurze Reset, sonst nichts.' : 'Sonntag bleibt frei. Genieß den Tag.';
+  if (gone) lede = 'Du bist unterwegs. Zu Hause wartet nichts auf dich.';
+  else if (p.sundayRest) lede = p.focus.length ? 'Sonntag bleibt frei. Nur der kurze Reset, sonst nichts.' : 'Sonntag bleibt frei. Genieß den Tag.';
   else if (!p.focus.length && doneCount) lede = `Alles im Fokus ist erledigt. ${fmtMin(p.usedMin)} heute investiert.`;
   else if (!p.focus.length) lede = 'Heute ist nichts fällig. Genieß den Raum.';
   else lede = `${fmtMin(p.focusMin)} im Fokus, dein Rahmen heute: ${dot(fmtMin(p.budget))}${doneCount ? ` ${doneCount} von ${totalCount} erledigt.` : ''}`;
@@ -1694,6 +1904,7 @@ function viewToday() {
     ${totalCount ? `<div class="progress" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
   </header>
   ${banners.join('')}
+  ${!gone && !p.sundayRest ? `<div class="quick" id="quickRow"><span>Kurz Zeit?</span>${quickButtons()}</div>` : ''}
   <div class="today-grid">
     <div>
       ${routine}
@@ -1798,6 +2009,7 @@ function viewCalendar() {
   <section class="section"><div class="section-head"><h2 class="h2">Demnächst</h2><span class="count">größere Aufgaben, 7 Tage</span></div>${upHtml}</section>
   <section class="section"><div class="section-head"><h2 class="h2">Saisonal</h2><span class="count">${ui.seasonAll ? 'nächste 12 Monate' : 'die nächsten Termine'}</span></div>${seasonHtml}
     ${seasonCount(seasonsAll) > nextRare.length || ui.seasonAll ? `<button class="link-btn" data-a="seasonAll">${ui.seasonAll ? 'Weniger anzeigen' : `Alle anzeigen (${seasonCount(seasonsAll)})`}</button>` : ''}</section>
+  ${awaySection()}
   </div>`;
 }
 
@@ -2120,6 +2332,7 @@ function viewInsights() {
   const ppCount = {}; for (const l of postponed) ppCount[l.taskId] = (ppCount[l.taskId] || 0) + 1;
   const often = Object.entries(ppCount).filter(([, n]) => n >= 2).map(([id, n]) => ({ t: taskById(id), n })).filter(x => x.t).sort((a, b) => b.n - a.n).slice(0, 5);
 
+  const learned = learnSuggestions();
   return `<div class="view"><header class="page-head"><p class="eyebrow">Einblicke</p><h1 class="display">Ein ruhiger <em>Rückblick</em></h1>
     <p class="lede">Kein Wettbewerb, keine Serien. Nur, was war, damit du gut planen kannst.</p></header>
     <div class="seg" style="max-width:420px;margin-bottom:34px">${[[7, '7 Tage'], [30, '30 Tage'], [90, '90 Tage']].map(([k, l]) => `<button class="${range === k ? 'on' : ''}" data-a="insRange" data-r="${k}" aria-pressed="${range === k}">${l}</button>`).join('')}</div>
@@ -2132,6 +2345,7 @@ function viewInsights() {
     <section class="section"><div class="section-head"><h2 class="h2">Minuten pro Woche</h2><span class="count">letzte 8 Wochen</span></div>${chart}</section>
     <section class="section"><div class="section-head"><h2 class="h2">Räume, die Aufmerksamkeit brauchen</h2></div>
       ${roomsAttn.length ? `<ul class="rows">${roomsAttn.map(x => `<li class="row"><a class="row-main" href="#/raeume/${encodeURIComponent(x.r.id)}" style="text-decoration:none"><div class="row-title">${esc(x.r.name)}</div><div class="row-meta">${x.s.label}${x.s.overdue.length ? ' · ' + plural(x.s.overdue.length, 'überfällige Aufgabe', 'überfällige Aufgaben') : ''} · ${x.since === null ? 'noch nichts erfasst' : 'zuletzt vor ' + plural(x.since, 'Tag', 'Tagen')}</div></a><span class="status-dot lvl-${x.s.level}"></span></li>`).join('')}</ul>` : '<p class="note">Alle Räume sind im Rahmen.</p>'}</section>
+    ${learned.length ? `<section class="section" id="learnSec"><div class="section-head"><h2 class="h2">Passt ein anderer Tag besser?</h2></div>${learned.map(x => `<p class="note" style="margin:14px 0 10px">${learnText(x)}</p><div class="row-actions">${learnButtons(x)}</div>`).join('')}</section>` : ''}
     ${often.length ? `<section class="section"><div class="section-head"><h2 class="h2">Oft verschoben</h2></div><p class="note">Vielleicht passt ein anderer Tag oder ein seltenerer Rhythmus besser.</p><ul class="rows">${often.map(x => `<li class="row"><div class="row-main" data-a="editTask" data-id="${x.t.id}"><div class="row-title">${esc(x.t.title)}</div><div class="row-meta">${x.n}× verschoben · ${recurLabel(x.t)}</div></div>${I('right', 'chev i-sm')}</li>`).join('')}</ul></section>` : ''}
     <section class="section"><div class="section-head"><h2 class="h2">Verbrauch</h2><span class="count">${range} Tage</span></div>
       ${consRows.length ? `<ul class="rows">${consRows.map(c => `<li class="row"><div class="row-main"><div class="row-title">${esc(c.name)}</div><div class="row-meta">${c.used} verbraucht · ${c.added} nachgefüllt</div></div></li>`).join('')}</ul>` : '<p class="note">Noch kein Verbrauch erfasst. Mit Plus und Minus bei den Vorräten entsteht hier ein Bild.</p>'}</section>
@@ -2241,6 +2455,8 @@ function taskPreviewHtml(d) {
 }
 
 function detectIntent(q) {
+  if (/\b(?:minuten|kurz|etwas|bisschen)\s+zeit\b|^\s*ich\s+hab(?:e)?\s+(?:jetzt\s+)?\d+\s*min/i.test(q)) return 'quick';
+  if (/\b(?:urlaub|verreis\w*)\b/i.test(q) && !RECUR_HINT.test(q) && !CREATE_RE.test(q)) return 'away';
   if (CREATE_RE.test(q)) return 'create';
   if (RECUR_HINT.test(q) && !/\?\s*$/.test(q) && !/^\s*(?:was|wann|wie|welche|welcher|wo|warum|gibt|hab|habe|ist|sind)\b/i.test(q)) return 'create';
   const s = norm(q);
@@ -2266,6 +2482,8 @@ function answer(intent, text = '') {
       return `<h4>Soll ich das so anlegen?</h4>${taskPreviewHtml(d)}
         <div class="row-actions"><button class="btn btn-primary btn-sm" data-a="nlCreate">Anlegen</button><button class="btn btn-soft btn-sm" data-a="nlEdit">Anpassen …</button></div>`;
     }
+    case 'quick': return `<h4>Wie viel Zeit hast du?</h4>Ich suche dir genau eine passende Aufgabe aus.<div class="row-actions">${quickButtons()}</div>`;
+    case 'away': { const a = awayPlan(); return a ? `<h4>Dein Urlaub ist eingetragen.</h4>${awayRange(a)}. In dieser Zeit fällt nichts an.<div class="row-actions"><button class="btn btn-soft btn-sm" data-a="away">Ändern</button></div>` : '<h4>Wann bist du weg?</h4>Trag die Tage ein, dann sammelt sich nichts an.<div class="row-actions"><button class="btn btn-primary btn-sm" data-a="away">Urlaub eintragen</button></div>'; }
     case 'today': {
       const p = planDay();
       if (p.sundayRest) return `<h4>Sonntag ist frei.</h4>Nur der 5-Minuten-Reset${p.focus.length ? ' steht an' : ' ist erledigt'}. ${p.waiting.length ? `${plural(p.waiting.length, 'Aufgabe wartet', 'Aufgaben warten')} bis Montag.` : ''}`;
@@ -2387,8 +2605,9 @@ function viewSettings() {
   <section class="section"><div class="section-head"><h2 class="h2">Feedback</h2></div>
     <p class="note">Etwas funktioniert nicht oder fehlt dir? Schreib es kurz auf, es geht per Nachricht an ${esc(FEEDBACK_NAME)}.</p>
     <button class="btn btn-soft" data-a="feedback" style="margin-top:12px">${I('message', 'i-sm')}Feedback geben</button></section>
+  ${awaySection()}
   <section class="section"><div class="section-head"><h2 class="h2">Neu anfangen</h2></div>
-    <p class="note">Nach Urlaub, Krankheit oder einer Pause: Verpasstes Wöchentliches entfällt, Seltenes wird neu verteilt. Du siehst vorher, was sich ändert. Gelöscht wird nichts.</p>
+    <p class="note">Nach Krankheit oder einer ungeplanten Pause: Verpasstes Wöchentliches entfällt, Seltenes wird neu verteilt. Du siehst vorher, was sich ändert. Gelöscht wird nichts.</p>
     <button class="btn btn-soft" data-a="restart" style="margin-top:12px">Neu anfangen</button></section>
   <section class="section"><div class="section-head"><h2 class="h2">Plan neu einrichten</h2></div>
     <p class="note">Beantworte die Fragen noch einmal, zum Beispiel nach einem Umzug. Am Ende ersetzt der neue Plan Aufgaben, Räume, Vorräte und Geräte.</p>
@@ -3017,6 +3236,18 @@ const actions = {
     state.log.push(e); save(); render(); toast('Erledigt, das zählt', { label: 'Rückgängig', fn: () => { undoLog(e.id); render(); } });
   },
   winterMiniSkip: () => { state.meta.winterMiniSkip = today().slice(0, 4); save(); render(); },
+  quick: el => openQuick(Number(el.dataset.n) || 10),
+  quickOther: () => { const q = ui.quick; if (q) openQuick(q.n, [...q.skip, q.id]); },
+  quickStart: () => quickStart(),
+  away: () => awaySheet(),
+  awayEnd: () => { const early = awayPlan() && today() > awayPlan().from; endAway(); render(); toast(early ? 'Willkommen zurück' : 'Urlaub abgesagt'); },
+  learnApply: el => {
+    const t = taskById(el.dataset.id); if (!t) return;
+    const b = { recur: t.recur, due: t.due, learnFrom: t.learnFrom };
+    moveWeekday(t, Number(el.dataset.d)); save(); render();
+    toast(`Jetzt ${onDay(t.recur.weekday)}, ab ${fmtDate(t.due)}`, { label: 'Rückgängig', fn: () => { t.recur = b.recur; t.due = b.due; if (b.learnFrom) t.learnFrom = b.learnFrom; else delete t.learnFrom; save(); render(); } });
+  },
+  learnSkip: el => { const t = taskById(el.dataset.id); if (!t) return; t.learnFrom = addDays(today(), 28); save(); render(); toast('Bleibt, wie es ist'); },
   restart: () => openRestart(),
   snoozeRestart: () => { state.meta.restartSnooze = addDays(today(), 1); save(); render(); },
   restartApply: () => {
@@ -3102,6 +3333,12 @@ const changes = {
     f.querySelector('.recur-monthly').classList.toggle('hidden', !['monthly', 'quarterly', 'halfyear', 'yearly'].includes(v));
     f.querySelector('.recur-monthonly').classList.toggle('hidden', v !== 'monthly');
   },
+  awayCheck: el => { const a = awayPlan(); const c = a && a.check[Number(el.dataset.i)]; if (!c) return;
+    c.done = el.checked;
+    // Einmalige Aufgaben gelten damit auch selbst als erledigt
+    if (c.taskId && c.done) { const e = completeTask(c.taskId); if (e) c.logId = e.id; }
+    else if (c.logId) { undoLog(c.logId); delete c.logId; }
+    save(); if (c.taskId) render(); },
   seasonMode: el => { el.closest('form').querySelector('.season-custom').classList.toggle('hidden', el.value !== 'custom'); },
   winterMini: el => { state.settings.winterMini = el.checked; save(); },
   applyTemplate: el => {
@@ -3183,6 +3420,15 @@ const forms = {
     if (v.id) { const t = taskById(v.id); if (!t) { toast('Aufgabe nicht gefunden.'); closeSheet(); return; } Object.assign(t, data); toast(shifted || 'Gespeichert'); }
     else { state.tasks.push({ id: uid(), active: true, done: false, created: today(), ...data }); toast(shifted || `Angelegt für ${fmtRel(due)}`); }
     save(); closeSheet(); render();
+  },
+  away: f => {
+    clearErrs(f); const from = f.elements.from.value, to = f.elements.to.value; const T = today();
+    if (!isDateStr(from)) { setErr(f, 'from', 'Bitte ein gültiges Datum wählen.'); return; }
+    if (!isDateStr(to)) { setErr(f, 'to', 'Bitte ein gültiges Datum wählen.'); return; }
+    if (to < from) { setErr(f, 'to', 'Der letzte Tag liegt vor dem ersten.'); return; }
+    if (to < T) { setErr(f, 'to', 'Der Urlaub liegt schon in der Vergangenheit.'); return; }
+    if (diffDays(from, to) > 180) { setErr(f, 'to', 'Höchstens ein halbes Jahr.'); return; }
+    setAway(from, to); closeSheet(); render(); toast('Urlaub eingetragen', { label: 'Rückgängig', fn: () => { endAway(); render(); } });
   },
   reschedule: f => {
     clearErrs(f); const id = f.id.value; const d = f.date.value; const t = taskById(id);
